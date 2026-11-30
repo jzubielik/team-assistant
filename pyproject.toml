@@ -11,7 +11,7 @@ dependencies = [
     # Exports the agent's spans on the Runtime (opentelemetry-instrument in the image's CMD).
     # Exact version: it pins every OpenTelemetry package, and the settings that keep content
     # out of spans were checked against this version's source.
-    "aws-opentelemetry-distro==0.22.0",
+    "aws-opentelemetry-distro==0.24.0",
 ]
 
 [dependency-groups]
