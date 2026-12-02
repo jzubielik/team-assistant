@@ -106,11 +106,11 @@ Resources:
               - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:token-vault/default
               - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:token-vault/default/oauth2credentialprovider/team-assistant-*
           - Sid: GithubSecret
-            # The secret that holds the GitHub OAuth App's client secret, by name. The stack
-            # creates it with a generated placeholder; make github writes the value with the
-            # operator's profile. GetSecretValue: with clientSecretSource EXTERNAL, AgentCore
-            # reads the secret with the credentials of whoever creates the provider, here this
-            # role (without it: AccessDenied "when retrieving the provided secret").
+            # The environment's two secrets, by name: the GitHub OAuth App's client secret and
+            # the exchange client's. The stack creates the first with a generated placeholder;
+            # make github writes the value with the operator's profile. GetSecretValue: with
+            # clientSecretSource EXTERNAL, AgentCore reads the secret with the credentials of
+            # whoever creates the provider, here this role (without it: AccessDenied "when retrieving the provided secret").
             Effect: Allow
             Action: [secretsmanager:GetSecretValue,
                      secretsmanager:CreateSecret, secretsmanager:DescribeSecret, secretsmanager:UpdateSecret,

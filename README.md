@@ -10,9 +10,9 @@ https://github.com/user-attachments/assets/41862dc0-2811-4d38-b5fb-035fe27bb614
 
 
 > **This is a demonstration project, not a product.** It shows how AgentCore's building
-> blocks fit together with per-user identity end to end. It has been deployed and checked
-> against a real AWS account, but it has no alarms, no load testing, no backup and no
-> support. Use it to learn from or as a starting point, not as a finished system.
+> blocks fit together with per-user identity end to end. It has no alarms, no load testing,
+> no backup and no support. Use it to learn from or as a starting point, not as a finished
+> system.
 
 ## What it shows
 
@@ -22,19 +22,21 @@ https://github.com/user-attachments/assets/41862dc0-2811-4d38-b5fb-035fe27bb614
   in use by one user is refused to another.
   The agent reaches Memory only through a second gateway, which passes a call on only for
   the token's user.
-- **One way in.** An AgentCore Gateway checks the token, exchanges it for one bound to the agent
-  (OAuth token exchange, RFC 8693) and relays the request. The AgentCore Runtime accepts only
-  requests that came through this gateway; the same valid token sent straight to the Runtime is
-  refused.
+- **One way in.** An AgentCore Gateway validates the login token, exchanges it as a
+  confidential app client (OAuth token exchange, RFC 8693) and relays the request with the
+  exchanged token. The AgentCore Runtime and the Memory gateway accept only exchanged tokens:
+  a login token sent to either directly is rejected, so Memory is reachable only through the
+  agent.
 - **Memory that outlives a session.** Each conversation is kept in AgentCore Memory. Three
   built-in strategies extract preferences, facts and summaries in the background. Later
   conversations start with the user's preferences in the system prompt, and the model looks
   up facts and earlier conversations with its memory tools.
 - **Acting with the user's own credentials.** The GitHub tools get the user's GitHub token from
   AgentCore Identity after a one-time consent in the browser (OAuth authorization code). The
-  user needs no AWS credentials, and the token never reaches the model or the logs. A Bedrock
-  guardrail checks what the tools return for instructions to the assistant before the model
-  reads it.
+  user needs no AWS credentials, and the token never reaches the model or the logs.
+- **Prompt-attack screening of external input.** A Bedrock guardrail screens the user's
+  message before it is stored or sent to the model, and the results of the GitHub tools
+  before the model reads them.
 - **A static web page.** S3 behind CloudFront, sign-in with Cognito (PKCE), streamed Markdown
   answers, the GitHub consent inside the chat, and a list of earlier conversations read from
   Memory. No server of its own.
@@ -77,8 +79,9 @@ The request path, the GitHub consent and the web page step by step:
 
 - No alarms and no log retention; traces are built but off by default
   ([docs/security.md](docs/security.md), "Traces").
-- A signed-in user can read and change their own stored conversations at the Memory gateway,
-  without the agent.
+- A principal that can read the exchange client's secret and holds a user's token can
+  access that user's memory without the agent ([docs/security.md](docs/security.md),
+  residual risks).
 - The GitHub tools only read public repositories.
 - Not tested under load; answers from long-term memory are checked only on scripted
   conversations (`make seed`, `make eval`).
@@ -119,7 +122,7 @@ make destroy ENV=dev
 | [docs/architecture.md](docs/architecture.md) | the parts and the path of a request |
 | [docs/runbook.md](docs/runbook.md) | deploy, use, tear down, troubleshoot |
 | [docs/security.md](docs/security.md) | who can do what; every permission of the stack's roles; residual risks |
-| [docs/adr/](docs/adr/) | decisions: CDK bootstrap, Cognito, the JWT authorizer, the gateway as the only entry, the page's hosting, long-term memory, the guardrail, Memory behind a gateway |
+| [docs/adr/](docs/adr/) | decisions: CDK bootstrap, Cognito, the JWT authorizer, the gateway as the only entry, the page's hosting, long-term memory, the guardrail, Memory behind a gateway, agent-only access to Memory |
 
 ## License
 

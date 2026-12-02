@@ -11,7 +11,7 @@ flowchart TB
     subgraph aws["AWS account, one environment (TeamAssistant-&lt;env&gt;)"]
         cf["CloudFront"] --> s3["S3 bucket: the page"]
         cognito["Cognito user pool<br/>managed login, issues the access token"]
-        gw["AgentCore Gateway<br/>checks the token, exchanges it,<br/>relays the request"]
+        gw["AgentCore Gateway<br/>validates the login token, exchanges it,<br/>relays the request"]
         rt["AgentCore Runtime<br/>checks the token and the identity chain,<br/>one container per session"]
         agent["Agent (src/team_assistant, Strands)"]
         mem["AgentCore Memory<br/>events, preferences, facts, summaries"]
@@ -19,7 +19,7 @@ flowchart TB
         idn["AgentCore Identity<br/>GitHub provider, token vault"]
         guard["Bedrock guardrail<br/>prompt-attack filter"]
         claims["Lambda function<br/>adds the user's Memory namespaces to the token"]
-        mgw["AgentCore Gateway for Memory<br/>checks the token and the access rules"]
+        mgw["AgentCore Gateway for Memory<br/>accepts only exchanged tokens,<br/>applies the access rules"]
     end
     github["GitHub API"]
 
@@ -31,10 +31,10 @@ flowchart TB
     gw -->|token exchange| cognito
     gw --> rt --> agent
     cognito --> claims
-    agent -->|"Bearer access token"| mgw --> mem
+    agent -->|"Bearer exchanged token"| mgw --> mem
     agent --> model
     agent -->|user's GitHub token| idn
-    agent -->|GitHub tool results| guard
+    agent -->|"user's message, GitHub tool results"| guard
     idn --> github
 ```
 
@@ -48,7 +48,7 @@ The agent's modules:
 | `prompts.py` | the system prompt: fixed instructions, then the user's preferences |
 | `app.py` | model call, streamed answer |
 | `github.py` | tools `list_issues`, `get_issue`, with the user's GitHub token |
-| `guard.py` | checks the GitHub tools' results with the guardrail before the model reads them |
+| `guard.py` | sends the user's message and GitHub tool results to the guardrail |
 | `consent.py` | completes a GitHub consent |
 | `conversations.py` | the page's conversation list and history |
 | `titles.py` | a title after a session's first answer |
@@ -58,26 +58,32 @@ The agent's modules:
 
 Memory keeps events for 30 days. In the background, three strategies extract
 long-term records into `/preferences/{actorId}/`, `/facts/{actorId}/` and
-`/summaries/{actorId}/{sessionId}/`. The GitHub client secret is in Secrets Manager.
+`/summaries/{actorId}/{sessionId}/`. The GitHub client secret and the exchange client's
+secret are in Secrets Manager.
 
 ## A request, step by step
 
 1. `scripts/chat.py` takes the user's access token from the local cache (refreshing it when it
    is about to expire) and posts `{"prompt": ...}` with a session id to the gateway
-   (`<GatewayUrl>/agent/invocations`). The gateway checks the token (pool, app client,
-   audience), exchanges it at the user pool for a token of the same user bound to the agent,
-   and relays the request; only such a request carries the gateway in its identity chain,
-   which the Runtime requires.
-2. The Runtime's JWT authorizer checks the token against the user pool, the allowed app
-   client and the audience (the token must have been issued for this environment's agent).
+   (`<GatewayUrl>/agent/invocations`). The gateway validates the token (pool, login client,
+   audience), exchanges it at the user pool as the exchange client and relays the request with
+   the issued token; only such a request carries the gateway in its identity chain, which the
+   Runtime requires (docs/adr/0009).
+2. The Runtime's JWT authorizer checks the token against the user pool, the exchange client
+   and the audience (the token must have been issued for this environment's agent).
    A request without a valid token is refused with 401 at the gateway or here.
 3. The Runtime routes the request to the container of that session, starting one if needed.
-4. `app.py` checks the prompt, reads the user id from the token (`identity.py`), refuses a
-   session id that another user used first in this container, and opens the history for
-   (user id, session id) in AgentCore Memory (`memory.py`).
-   Every call to Memory, here and in the next steps, goes to the Memory gateway with the
-   request's token; the gateway passes it on only for that user's actor id and namespaces
-   (docs/adr/0008).
+   It binds a session to the user who created it and rejects the session id from any other
+   user (HTTP 403).
+4. `app.py` validates the prompt (not empty, at most 10,000 characters) and reads the user id
+   from the token (`identity.py`). It sends the message to the guardrail (`guard.py`, filter
+   `PROMPT_ATTACK`); a flagged message, or one that cannot be checked, ends the request with
+   an error event before anything is stored or sent to the model. It then loads the history
+   for (user id, session id) from AgentCore Memory (`memory.py`); a failed or empty read of a
+   session with stored messages is retried, and a conversation that still cannot be read ends
+   the request with an error event. Every call to Memory goes to the Memory gateway with the
+   request's token; the gateway accepts only exchanged tokens and permits a call only for that
+   user's actor id and namespaces (docs/adr/0008, docs/adr/0009).
 5. `recall.py` lists the user's newest preference records (`ListMemoryRecords`, at most
    `max_preferences` from `config/agent.toml`); they go into the system prompt after the fixed
    instructions, so the start of a user's requests stays the same from turn to turn. Facts and
@@ -93,8 +99,8 @@ long-term records into `/preferences/{actorId}/`, `/facts/{actorId}/` and
 6. The Strands agent sends the history and the new message to the model and streams the answer
    back as server-sent events; the session manager stores both messages as events. A request
    gets at most six turns (a model call and the tool calls it asks for); one whose sixth turn
-   still asks for a tool ends with an error event. The result of a GitHub tool goes to the
-   environment's guardrail first (`guard.py`, filter `PROMPT_ATTACK`); a result it flags, or
+   still asks for a tool ends with an error event. The result of a GitHub tool is checked by the
+   guardrail first; a result it flags, or
    one that cannot be checked, is replaced by a refusal before the model reads it. Before a
    model call that would fill 70 % of the model's context window, the agent first replaces
    the oldest messages by a summary the same model writes (one more model call); the summary
@@ -150,7 +156,7 @@ The return URL is registered on the Runtime's workload identity by `make deploy`
 |---|---|---|
 | `team-assistant-cdk-policies`, `TeamAssistantToolkit` | the CDK bootstrap of this project: deploy permissions, assets bucket, image repository | once per account and region |
 | `team-assistant-<env>-boundary` | the permissions boundary of the environment's roles | with the environment |
-| `TeamAssistant-<env>` | user pool, app client, login domain and style, resource server (the audience), Memory, the guardrail, Runtime, the agent's role, the gateway with its target and role, the token exchange provider and its placeholder secret, the Memory gateway with its target, role and access rules, the function that adds the Memory namespaces to a token, GitHub credential provider and its client secret; the page's bucket, CloudFront distribution, origin access control and response headers policy | with the environment |
+| `TeamAssistant-<env>` | user pool, login client, login domain and style, resource server (the audience), Memory, the guardrail, Runtime, the agent's role, the gateway with its target and role, the exchange client, the token exchange provider and the secret that holds the exchange client's secret, the Memory gateway with its target, role and access rules, the function that adds the Memory namespaces to a token, GitHub credential provider and its client secret; the page's bucket, CloudFront distribution, origin access control and response headers policy | with the environment |
 | (none) | the GitHub OAuth App, created by hand in GitHub; the token vault, one per account and region, created by AgentCore | outlast the environment |
 
 ## Not built

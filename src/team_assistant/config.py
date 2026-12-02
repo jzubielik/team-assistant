@@ -22,6 +22,9 @@ TOP_K_DEFAULT = 5
 # The most turns of one request (Strands ``limits``). A turn is one model call and the tool
 # calls it asks for.
 MAX_TURNS = 6
+# The longest message the agent takes. The guardrail reads the whole message before anything
+# else happens, and it counts a text in units of 1,000 characters.
+MAX_PROMPT_CHARS = 10_000
 
 # Where the browser returns after a user's consent in GitHub: a listener of that user's own
 # make chat (scripts/chat.py). make deploy registers it on the agent's workload identity, and the

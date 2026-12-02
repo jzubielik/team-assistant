@@ -18,8 +18,9 @@ user guide, "Detect prompt attacks with Amazon Bedrock Guardrails").
   version: the agent names the working draft.
 - **A result the guardrail flags, or one that cannot be checked, is withheld**: the model
   gets a fixed refusal instead. A call that was cancelled before the tool ran is not checked.
-- **Only the GitHub tools are checked.** The memory tools return records of the user's own
-  conversations.
+- **Of the tools, only the GitHub tools are checked.** The memory tools return records of
+  the user's own conversations. The user's message is checked by the same guardrail
+  (docs/adr/0009).
 
 ## Consequences
 

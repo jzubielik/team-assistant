@@ -77,7 +77,7 @@ def test_session_manager_is_built_from_the_three_ids_and_uses_the_given_client(m
         def __init__(self, config, region_name=None, boto_session=None):
             built.append((config, region_name, boto_session))
 
-    monkeypatch.setattr(memory, "AgentCoreMemorySessionManager", Fake)
+    monkeypatch.setattr(memory, "RestoringSessionManager", Fake)
     client = object()
     manager = memory.session_manager("mem-1", "user-1", "session-1", "eu-west-1", client)
     assert isinstance(manager, Fake)
@@ -118,9 +118,14 @@ def test_a_new_sessions_calls_name_the_user_or_an_actor_the_gateway_lets_everyon
     assert ("list_events", ACTOR) in client.calls and ("create_event", ACTOR) in client.calls
     others = {call for call in client.calls if call[1] != ACTOR}
     assert others == {("list_events", f"session_{SESSION}")}
+    # For a new session: its record, the earlier layout, then one look for stored messages
+    # (tests/test_restore.py).
+    assert [call[0] for call in client.calls].count("list_events") == 3
 
 
-def test_the_session_managers_first_read_goes_through_the_given_client():
+def test_the_session_managers_first_read_goes_through_the_given_client(monkeypatch):
+    monkeypatch.setattr(memory, "RESTORE_WAIT_S", 0)
+
     class Refusing:
         def __init__(self):
             self.asked = []

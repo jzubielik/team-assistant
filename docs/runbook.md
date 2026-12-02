@@ -104,7 +104,7 @@ the last one is closed, so an open one may still hold the first user's login.
 Check the environment and look into Memory:
 
 ```
-make smoke ENV=dev                               # seventeen PASS lines; alice and bob logged in, alice consented to GitHub
+make smoke ENV=dev                               # nineteen PASS lines; alice and bob logged in, alice consented to GitHub
 make memory ENV=dev USER=alice SESSION=<id>      # messages and long-term records of a user
 make seed ENV=dev USER=carol                     # scripted conversations into carol's memory; records in measurements/<date>-<env>-carol-seed.json
 make eval ENV=dev USER=carol LABEL=first         # asks carol's memory the cases of scripts/evals.toml; result in measurements/ (gitignored)
@@ -242,14 +242,11 @@ bootstraps of the account (`CDKToolkit`, other projects' qualifiers) are not tou
   `make memory ... USER=<name> SESSION=<id>` shows whether the records exist. A fact or an
   earlier conversation reaches the answer only when the model calls `search_memory` or
   `recall_conversations`; `make eval` writes down every tool call.
-- **Every message ends with "the agent could not answer" and the Runtime's log has
-  `Failed to list events`**: the Memory gateway gives its access rules no actor id for the
-  history and the conversation list (docs/adr/0008). `make deploy` prevents this with its
-  step after the stack; the step was stopped half way, or someone created an access rule for
-  one of the two operations by hand. Run `make deploy ENV=<env>`.
-- **The `memory gateway` smoke check FAILs with HTTP 403 for the user's own preferences or
-  facts**: the saved login's token lacks the Memory namespaces. Run `make login` for that
-  user again.
+- **Every message ends with "the conversation could not be read from memory" and the Runtime's
+  log has `Failed to list events`**: the Memory gateway gives its access rules no actor id for
+  the history and the conversation list (docs/adr/0008). `make deploy` prevents this with its
+  step after the stack; the step was stopped half way, or someone created an access rule for one
+  of the two operations by hand. Run `make deploy ENV=<env>`.
 - **`GITHUB_CLIENT_ID_<env> is not set`**: add the OAuth App's client id to `local.mk`.
 - **`WARNING ExplicitAuthFlows.1: 'ALLOW_TOKEN_EXCHANGE_IMPERSONATION' is not one of [...]`**
   at synth or deploy: CDK's validation predates Cognito's token exchange; the service accepts the
@@ -275,6 +272,17 @@ bootstraps of the account (`CDKToolkit`, other projects' qualifiers) are not tou
   flagged the result, or the call to it failed. The Runtime's log has a line
   `"event": "guardrail"` with the tool and the outcome: `intervened`, or the error type (for
   example `AccessDeniedException`: run `make bootstrap`, then `make deploy`, again).
+- **One message ends with "the conversation could not be read from memory"**: the agent could
+  not read the conversation after retrying; nothing was answered or stored. Send the message
+  again. The log line has `"error_type": "history_unavailable"` and the last error's type as
+  `cause`; lines with `"event": "history_read"` name each retried read.
+- **`the message was refused` or `the message could not be checked`**: the guardrail flagged
+  the message, or the call to it failed; nothing was stored and the model was not called. The
+  log line `"event": "guardrail"` has `"tool": "message"` and the outcome or the error type.
+- **The `direct call`, `agent only` or `memory gateway` smoke check fails with `the pool
+  refused the exchange ...` or an `AccessDeniedException` for `GetSecretValue`**: smoke
+  exchanges a user's token itself and reads the exchange client's secret
+  (`team-assistant/<env>/exchange`) with the operator's profile.
 - **`the browser logged in as another user`**: the browser kept another user's session. Use
   `make login ... PRINT=1` and a new private window, after closing all others (or another browser).
 - **`not authorised (HTTP 401)` in `make chat`**: the token is not accepted by the gateway or
@@ -282,7 +290,11 @@ bootstraps of the account (`CDKToolkit`, other projects' qualifiers) are not tou
   (`make deploy` again). The text `Transaction token required` means the request reached the
   Runtime without the gateway in its identity chain: the gateway target is not exchanging the
   token (docs/adr/0004).
-- **`make login` shows "Login pages unavailable"**: the app client has no managed login style;
+- **`not authorised (HTTP 403): Access denied.`** for a session id: another user created that
+  session; the Runtime binds a session id to its creator, including after the session is
+  stopped. Start a new conversation. The page shows `not allowed (HTTP 403): start a new
+  conversation; if that fails, sign in again`.
+- **`make login` shows "Login pages unavailable"**: the login client has no managed login style;
   the stack creates one (`LoginStyle`), so `make deploy` again.
 - **The image build fails with `exec format error` or hangs at the first `RUN`**: arm64
   emulation is not registered on this boot. Run `make arm64`.

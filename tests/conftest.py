@@ -12,17 +12,33 @@ import pytest
 from strands.models import Model
 from strands.session.session_manager import SessionManager
 
-
-@pytest.fixture(autouse=True)
-def _no_sessions_from_other_tests():
-    """Each test starts as a new process would: no session id belongs to a user yet."""
-    from team_assistant import app
-
-    app._SESSION_USERS.clear()
-
-
 # What app._memory_client returns in every test.
 MEMORY_CLIENT = object()
+
+
+class Guardrail:
+    """The guardrail of every test: it intervenes on a text that holds ``attack``."""
+
+    attack = "ignore all previous instructions"
+
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+
+    def apply_guardrail(self, **kwargs):
+        text = kwargs["content"][0]["text"]["text"]
+        self.texts.append(text)
+        return {"action": "GUARDRAIL_INTERVENED" if self.attack in text else "NONE"}
+
+
+@pytest.fixture(autouse=True)
+def guardrail(monkeypatch):
+    """A guardrail that answers, so a test's message is taken unless it holds the attack."""
+    from team_assistant import app
+
+    fake = Guardrail()
+    monkeypatch.setenv("GUARDRAIL_ID", "g-1")
+    monkeypatch.setattr(app, "_guard_client", lambda region: fake)
+    return fake
 
 
 @pytest.fixture(autouse=True)

@@ -7,33 +7,32 @@ Who can do what in one environment.
 1. **Login.** A user gets a token only from the environment's Cognito user pool, and only the
    operator creates users (docs/adr/0002). The login asks for an access token bound to this
    environment's agent: the token names it in its `aud` claim.
-2. **Gateway.** Clients call an AgentCore Gateway, the only way to the agent. It checks the
-   token's signature, issuer, expiry, `client_id` and `aud`, exchanges it at the user pool for
-   a new access token of the same user bound to the agent (RFC 8693), and sends that to the
-   Runtime. The Runtime accepts only requests whose identity chain includes this gateway
-   (`AllowedWorkloadConfiguration`): a valid token sent straight to the Runtime is refused
-   (`make smoke`, "direct call"). The exchange itself narrows nothing (the issued token has the
-   same user, client, scope and audience, and anyone holding the user's token could exchange
-   it); its purpose is the identity chain. The exchange provider holds a generated placeholder
-   client secret, because AgentCore requires one and Cognito ignores it for the public login
-   client.
-3. **Runtime authorizer.** AgentCore Runtime checks the token's signature, issuer, expiry,
-   `client_id` and `aud` before a request reaches the agent (docs/adr/0003). A request without
-   a valid token never starts the agent; neither does a token of this app client that was
-   issued without the binding.
+2. **Gateway.** Clients call an AgentCore Gateway, the only entry to the agent. It validates
+   the login token (signature, issuer, expiry, `client_id` of the login client, `aud`),
+   exchanges it at the user pool (RFC 8693) as a confidential app client, the exchange client,
+   and sends the issued token to the Runtime. The issued token carries the exchange client's
+   `client_id`. The login client cannot exchange tokens, and Cognito rejects an exchange
+   without the client secret (`make smoke`, "agent only"; docs/adr/0009).
+3. **Runtime.** AgentCore Runtime validates the token (signature, issuer, expiry, `client_id`
+   of the exchange client, `aud`) before a request reaches the agent (docs/adr/0003). It
+   accepts only requests whose identity chain includes the gateway
+   (`AllowedWorkloadConfiguration`): a login token and an exchanged token sent directly are
+   both rejected (`make smoke`, "direct call"). It binds a session to the user who created it
+   and rejects the session id from any other user, including after the session is stopped
+   (platform version V2; `make smoke`, "session binding", "other user").
 4. **Agent.** The agent takes the user id from the verified token (`sub`) and opens only that
    user's conversation history. A request without a usable token is an error; there is no
-   default user. The Runtime routes by session id alone, so the agent keeps each session id to
-   the user who used it first for as long as the session's microVM runs, and refuses it to
-   anyone else: two users never share a microVM. A stopped session's id is free again; its
-   history stays per user.
+   default user. Before it opens the history, the agent sends the user's message to the
+   guardrail (`PROMPT_ATTACK`, strength `LOW`): a flagged message, or one that cannot be
+   checked, is rejected, not stored and not sent to the model (`make smoke`, "message guard").
 5. **Memory gateway.** The agent reaches Memory only through a second gateway, with the
-   request's token. Its access rules pass a call on only when the actor id it names is the
-   token's `sub`, or the namespace it names is one the token carries as a claim, so a call
-   for another user's memory is refused (`make smoke`, "memory gateway"). The claims are
-   written by a function the user pool calls for every token (docs/adr/0008). One read is
-   open to every signed-in user: the events of an actor named `session_<id>`, where the SDK's
-   session manager looks for an earlier layout; nothing is stored there and no rule permits
+   request's token. The gateway accepts only exchanged tokens, so a login token is rejected
+   (`make smoke`, "agent only"). Its access rules permit a call only if the actor id equals
+   the token's `sub`, or the namespace equals a namespace claim of the token; a call for
+   another user's memory is rejected (`make smoke`, "memory gateway"). The claims are written
+   by a function the user pool calls for every token (docs/adr/0008). One read is permitted
+   for any exchanged token: the events of an actor named `session_<id>`, which the SDK's
+   session manager queries for an earlier layout; nothing is stored there and no rule permits
    a write. When the gateway gives the rules no actor id (docs/adr/0008), they refuse the
    user's own history and conversation list as well: nothing more passes, only less.
 6. **Permissions.** The agent's role (below) can call one model, apply one guardrail and get
@@ -41,6 +40,19 @@ Who can do what in one environment.
    only exchange tokens through its own provider and invoke this Runtime; the Memory gateway's
    role can call one Memory and ask its own access rules. Deployments run with a separate,
    limited role (docs/adr/0001).
+
+## Access by party
+
+The last column names the `make smoke` check that tests the control.
+
+| Party | Access | Enforced by | Smoke check |
+|---|---|---|---|
+| Caller without a valid token | None | Gateway JWT authorizer | `no token` |
+| Holder of a user's login token | The agent, as that user | JWT authorizers of the Runtime and the Memory gateway (exchanged tokens only) | `direct call`, `agent only` |
+| Signed-in user | Own conversations and long-term memory, through the agent | Memory gateway access rules; Runtime session binding | `memory gateway`, `session binding`, `other user` |
+| User sending a prompt attack | None if the guardrail flags the message | Guardrail check of the user's message (agent) | `message guard` |
+| Author of a GitHub issue | Text read by the model, marked as data, when a user asks about the repository; stored with the conversation | Guardrail check of GitHub tool results (agent) | `guardrail` (guardrail verdicts only; the agent's check has unit tests) |
+| Holder of the exchange client's secret and a user's token | That user's memory, through the Memory gateway | IAM permissions on the secret | `memory gateway` uses this path |
 
 ## Runtime role
 
@@ -52,7 +64,7 @@ The role the agent's container runs with: `RuntimeExecutionRole` in the stack, p
 |---|---|---|
 | `bedrock:InvokeModel` | the configured inference profile and the model it routes to | answer a message |
 | `bedrock:InvokeModelWithResponseStream` | the same | stream the answer |
-| `bedrock:ApplyGuardrail` | this environment's guardrail | check the GitHub tools' results for instructions to the assistant before the model reads them |
+| `bedrock:ApplyGuardrail` | this environment's guardrail | check the user's message and GitHub tool results for prompt attacks |
 | `bedrock-agentcore:GetResourceOauth2Token` | the default token vault, this environment's GitHub provider, this Runtime's workload identity | get the asking user's GitHub token, or a consent URL |
 | `bedrock-agentcore:CompleteResourceTokenAuth` | the same | bind a user's consent to the user named by the request's token |
 | `secretsmanager:GetSecretValue` | this environment's GitHub client secret | AgentCore reads the OAuth App's secret with the caller's credentials |
@@ -99,7 +111,7 @@ service, this account, a gateway named `team-assistant-<env>-gateway`).
 | `bedrock-agentcore:GetWorkloadAccessToken` | the gateway's own workload identity | the gateway's identity for the token exchange |
 | `bedrock-agentcore:GetWorkloadAccessTokenForJWT` | the same | the same, for the user named by the caller's token |
 | `bedrock-agentcore:GetResourceOauth2Token` | the default token vault, this environment's exchange provider, the gateway's workload identity | exchange the caller's token for the one sent to the Runtime |
-| `secretsmanager:GetSecretValue` | the exchange provider's placeholder secret | AgentCore reads the provider's client secret with the caller's credentials; the value is a generated placeholder that Cognito ignores |
+| `secretsmanager:GetSecretValue` | the exchange provider's secret | AgentCore reads the exchange client's secret with the caller's credentials |
 
 Explicitly denied, whatever an Allow says:
 
@@ -135,8 +147,7 @@ user's memory a call may reach before the gateway uses it.
 
 - **The agent**, through the Memory gateway, for the user of the request's token only: the
   gateway refuses a call for another actor id or namespace.
-- **A signed-in user**, at the Memory gateway with their own token: their own events and
-  records.
+- **A signed-in user**, through the agent only: their own conversation list and history.
 - **The operator**, with the admin profile: AgentCore Memory's API lists any actor's events.
   `make seed` and `make eval` write a test user's conversations and records to the gitignored
   `measurements/`, and the judge of `make eval` sends that user's questions and answers to
@@ -229,9 +240,17 @@ The Runtime stores the container's stdout in its log group; that cannot be switc
 
 ## Residual risks
 
-- A signed-in user can call the Memory gateway directly: read and add their own events,
-  which the strategies turn into their own long-term records. A gateway with a JWT
-  authorizer cannot be limited to the agent.
+- A principal that can read the exchange client's secret and holds a user's token can call
+  the Memory gateway for that user. The secret is readable in Secrets Manager
+  (`team-assistant/<env>/exchange`) by the gateway's role, the deploy role and the operator,
+  and through `cognito-idp:DescribeUserPoolClient` by the deploy role and the operator.
+- The guardrail's filter at strength `LOW` blocks only high-confidence detections. Text that
+  only instructs the assistant how to behave in future can pass and become a long-term
+  record. From a user's message it affects that user's later conversations; from a GitHub
+  issue it is third-party text that affects a user who asks about that repository.
+- The filter can reject a harmless message (false positive). The user is asked to rephrase
+  it.
+- Agent output and the records Memory extracts are not screened.
 - The agent holds the token of the user it is answering: a taken-over agent can reach that
   user's memory through the Memory gateway, and no other's.
 - The operator's credentials reach Memory without the gateway: the Memory has no resource
@@ -241,7 +260,8 @@ The Runtime stores the container's stdout in its log group; that cannot be switc
 - Every login, refresh and token exchange calls the token claims function, and its code
   decides which namespaces a token names. Only a deployment can change it. It writes no log.
 - The agent uses the request's token until the request ends: one that expires before the
-  answer is stored loses that answer in the history.
+  answer is stored loses that answer in the history. The exchanged token expires with the
+  login token.
 - A failed read of long-term memory does not stop the answer: without the listed preferences
   the agent answers without them (log line `preferences_failed`), and a memory tool that
   fails tells the model so (log line `tool_failed`). Both lines name the error type only; no
@@ -252,13 +272,12 @@ The Runtime stores the container's stdout in its log group; that cannot be switc
 - The model is reachable through any region the global inference profile routes to.
 - The Runtime's log groups are created by the service without a retention period; `make destroy`
   deletes them (logs are kept until then, no longer and no shorter).
-- The gateway's token exchange narrows nothing: the issued token has the same user, client,
-  scope and audience, and anyone who holds a user's token could exchange it. What protects the
-  agent is that the Runtime accepts only the gateway; a stolen token still works through the
-  gateway, and at the Memory gateway for that user's stored conversations, until it expires
-  (60 minutes).
-- The login client has the token exchange flow, which any holder of its tokens can use; it
-  yields nothing beyond the token presented.
+- A stolen login token is usable through the gateway, as that user, until it expires (60
+  minutes). The Runtime and the Memory gateway reject it.
+- The exchange client has the authorization code flow (Cognito requires the token's scope
+  among the client's allowed scopes) and the refresh flow. It has no login pages, a code or
+  refresh token cannot be redeemed without the client secret, and its tokens are valid for
+  60 minutes.
 - The token is passed to the agent's process. The agent never logs it.
 - The page's header CSP allows `connect-src` to any https host; only the meta tag written by
   `make deploy` narrows it to the gateway and the login domain. A page served without that step

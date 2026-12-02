@@ -27,12 +27,14 @@ project allows no resource with a fixed monthly fee and no agent component from 
   creates a user with a permanent password typed at a hidden prompt. No message is sent: the
   pool has no e-mail or SMS configuration, so nothing depends on SES or SNS.
 - **Sign-in by username.** No e-mail or phone attribute is collected.
-- **One public app client**, without a secret, because neither a command-line program nor a
-  browser page can keep one. OAuth flow: authorization code only (the client adds PKCE), scope
-  `openid`. Access and id tokens live 60 minutes, the refresh token one day.
-  `ExplicitAuthFlows` holds the refresh flow and the token exchange flow
-  (`ALLOW_TOKEN_EXCHANGE_IMPERSONATION`, used by the gateway, docs/adr/0004): left unset,
-  Cognito also allows password (SRP) and custom authentication through its API.
+- **One public app client for logins**, without a secret, because neither a command-line
+  program nor a browser page can keep one. OAuth flow: authorization code only (the client
+  adds PKCE), scope `openid`. Access and id tokens live 60 minutes, the refresh token one day.
+  `ExplicitAuthFlows` holds the refresh flow only: left unset, Cognito also allows password
+  (SRP) and custom authentication through its API.
+- **A confidential exchange client** for the gateway's token exchange
+  (`ALLOW_TOKEN_EXCHANGE_IMPERSONATION`; docs/adr/0004, docs/adr/0009). It has no login
+  pages.
 - **Prefix domain** `ta-<env>-<suffix>` (a random suffix from `local.mk`, so the address does
   not show the account id). A prefix domain has no certificate to manage.
 - **No machine-to-machine client.** The project has no service caller.
@@ -42,8 +44,8 @@ project allows no resource with a fixed monthly fee and no agent component from 
 
 - The user's stable id is the `sub` claim. `src/team_assistant/identity.py` reads it from the
   token the Runtime has already verified.
-- A token of this app client obtained without the binding, or bound to another resource, is
-  refused by the gateway and the Runtime (both require the audience).
+- A login-client token obtained without the binding, or bound to another resource, is
+  rejected by the gateway. All three authorizers require the audience.
 - Deleting the environment deletes the users; after a new deploy the operator creates them
   again, and every `sub` is new, so earlier conversation history is not reachable.
 - A user who forgets the password asks the operator (`make user` again resets it). There is no

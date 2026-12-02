@@ -58,6 +58,12 @@ case "$*" in
   then echo CREATING; else echo "${STUB_RULE_STATUS:-ACTIVE}"; fi ;;
 *"OutputKey=='LoginDomain'"*) echo "https://ta-dev-0a1b2c3d.auth.example" ;;
 *"OutputKey=='UserPoolClientId'"*) echo "client-1" ;;
+*"OutputKey=='ExchangeClientId'"*) echo "exchange-1" ;;
+*"OutputKey=='MemoryId'"*)
+  if [ -n "${STUB_NO_STACK:-}" ]; then echo "Stack with id x does not exist" >&2; exit 254; fi
+  echo "team_assistant_dev_memory-0a1b2c3d4e" ;;
+*"OutputKey=='GuardrailId'"*) echo "guardrail-1" ;;
+*"OutputKey=='MemoryGatewayUrl'"*) echo "https://mgw-1.gateway.example" ;;
 *"OutputKey=='Audience'"*) echo "https://team-assistant-dev.agent" ;;
 *"OutputKey=='WebUrl'"*) echo "https://d111.cloudfront.example" ;;
 *"OutputKey=='WebBucket'"*) echo "ta-dev-web-0a1b2c3d" ;;
@@ -286,7 +292,7 @@ def test_destroy_with_the_stack_name_calls_cdk(stubs):
 
 
 def test_destroy_deletes_both_secrets_at_once_before_the_stack(stubs):
-    # The GitHub client secret and the token exchange provider's placeholder.
+    # The GitHub client secret and the token exchange provider's client secret.
     result, calls = ops(stubs, "destroy", stdin="TeamAssistant-dev\n")
     assert result.returncode == 0, result.stderr
     deletes = [c for c in calls.splitlines() if "secretsmanager delete-secret" in c]
@@ -336,6 +342,28 @@ def test_destroy_with_an_empty_repository_deletes_nothing(stubs):
     result, calls = ops(stubs, "destroy", stdin="TeamAssistant-dev\n")
     assert result.returncode == 0, result.stderr
     assert image_deletions(calls) == []
+
+
+def test_smoke_gets_the_exchange_client_the_secrets_name_and_the_audience(stubs):
+    # In place of uv: writes down the call of smoke.py and runs every other call (names.py).
+    import shutil
+
+    bin_dir, _ = stubs
+    stub = bin_dir / "uv"
+    stub.write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$*" in *scripts/smoke.py*) echo "uv $*" >> "$STUB_LOG"; exit 0 ;; esac\n'
+        f'exec {shutil.which("uv")} "$@"\n'
+    )
+    stub.chmod(0o755)
+    result, calls = ops(stubs, "smoke")
+    assert result.returncode == 0, result.stderr
+    (call,) = [line for line in calls.splitlines() if "scripts/smoke.py" in line]
+    assert "--exchange-client-id exchange-1 " in call
+    # The secret's name: smoke reads the value itself.
+    assert "--exchange-secret team-assistant/dev/exchange " in call
+    assert call.endswith("--audience https://team-assistant-dev.agent")
+    assert "--memory-gateway-url https://mgw-1.gateway.example " in call
 
 
 @pytest.mark.parametrize("command", ["smoke", "seed", "eval"])
