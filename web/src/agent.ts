@@ -48,8 +48,17 @@ export async function* invoke(
     yield { type: "error", message: "could not reach the agent" };
     return;
   }
-  if (response.status === 401 || response.status === 403) {
-    yield { type: "error", message: `not authorised (HTTP ${response.status}): sign in again` };
+  if (response.status === 401) {
+    yield { type: "error", message: "not authorised (HTTP 401): sign in again" };
+    return;
+  }
+  if (response.status === 403) {
+    // The token is valid but the request is not allowed: the Runtime refuses a session id
+    // that another user created.
+    yield {
+      type: "error",
+      message: "not allowed (HTTP 403): start a new conversation; if that fails, sign in again",
+    };
     return;
   }
   if (!response.ok || !response.body) {

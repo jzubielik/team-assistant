@@ -20,6 +20,7 @@ async function mockSignIn(cfg: Config): Promise<SignedIn | null> {
   if (import.meta.env.MODE !== "mock" || !cfg.mock) return null;
   const { MOCK_USER, MOCK_TOKEN } = await import("./mockSession");
   return {
+    id: MOCK_USER,
     user: MOCK_USER.replace(/^mock-/, ""),
     token: async () => MOCK_TOKEN,
     signOut: () => window.location.reload(),
@@ -72,8 +73,9 @@ async function cognitoSignIn(root: HTMLElement, cfg: Config): Promise<SignedIn |
     login();
     return null;
   }
-  const name = claims(tokens.accessToken).username;
+  const { username: name, sub } = claims(tokens.accessToken);
   return {
+    id: typeof sub === "string" ? sub : "",
     user: typeof name === "string" ? name : "you",
     token: async () => {
       try {

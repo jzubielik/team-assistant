@@ -88,14 +88,23 @@ export function titleOf(item: ConversationItem): string {
 
 const CURRENT_KEY = "team-assistant.session";
 
-// The open conversation of this tab. Storage can be refused (private modes, settings); the
-// page then works without reopening after a reload.
+// The open conversation of this tab, kept per user id (the token's sub): a session id belongs
+// to the user who created it (the Runtime refuses it to anyone else), so another user who signs
+// in in the same tab must not get it back. Without a user id nothing is kept. Storage can be
+// refused (private modes, settings); the page then works without reopening after a reload.
 export class CurrentConversation {
-  constructor(private readonly storage: Storage) {}
+  private readonly key: string | null;
+
+  constructor(
+    private readonly storage: Storage,
+    userId: string,
+  ) {
+    this.key = userId ? `${CURRENT_KEY}.${userId}` : null;
+  }
 
   get(): string | null {
     try {
-      return this.storage.getItem(CURRENT_KEY);
+      return this.key ? this.storage.getItem(this.key) : null;
     } catch {
       return null;
     }
@@ -103,7 +112,7 @@ export class CurrentConversation {
 
   set(sessionId: string): void {
     try {
-      this.storage.setItem(CURRENT_KEY, sessionId);
+      if (this.key) this.storage.setItem(this.key, sessionId);
     } catch {
       // Without storage a reload starts a new conversation.
     }
@@ -111,7 +120,7 @@ export class CurrentConversation {
 
   clear(): void {
     try {
-      this.storage.removeItem(CURRENT_KEY);
+      if (this.key) this.storage.removeItem(this.key);
     } catch {
       // Nothing stored.
     }

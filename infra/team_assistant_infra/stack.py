@@ -128,7 +128,7 @@ class TeamAssistantStack(cdk.Stack):
         cdk.Tags.of(self).add("env", names.env)
         # The page's hosting first: Cognito and the Runtime need its address.
         self.web_url = self._web()
-        self.user_pool, self.user_pool_client = self._users()
+        self.user_pool, self.user_pool_client, self.exchange_client = self._users()
         self.memory = self._memory()
         self.guardrail = self._guardrail()
         self.github_provider = self._github(github_client_id)
@@ -144,30 +144,30 @@ class TeamAssistantStack(cdk.Stack):
         token at this environment's user pool (RFC 8693) for a new access token of the same
         user, bound to the agent.
 
-        The provider acts as the login client: Cognito exchanges a token only for the client
-        that issued it, and that client is public and has no secret. AgentCore refuses a
-        provider without one for this authentication method, and Cognito ignores a secret sent
-        in the request body for a public client (both). So the
-        provider gets a generated value from a Secrets Manager secret that nobody needs to
-        know or set; it is a placeholder, not a credential. The issued token has
-        the same sub, client_id and aud as the user's own token, which is what the Runtime's
-        authorizer checks, and it expires with the token it was derived from. The exchange
-        narrows nothing; it is what puts the gateway into the request's identity chain.
+        The provider acts as the exchange client (_users), the only app client of the pool
+        that may exchange a token, and proves it with that client's secret. The issued token
+        has the user's sub and aud and the exchange client's client_id, which is the only
+        client_id the Runtime and the Memory gateway accept: a token from a login opens the
+        gateway and nothing behind it (docs/adr/0009). It expires with the token it was
+        derived from.
         """
-        placeholder = secretsmanager.Secret(
+        secret = secretsmanager.Secret(
             self,
             "ExchangeSecret",
             secret_name=self.names.exchange_secret,
             description=(
-                "Placeholder client secret of the token exchange provider of team-assistant "
-                f"{self.names.env}; Cognito ignores it"
+                "Client secret of the app client that exchanges tokens for the gateway of "
+                f"team-assistant {self.names.env}"
             ),
-            generate_secret_string=secretsmanager.SecretStringGenerator(
-                secret_string_template="{}", generate_string_key="client_secret"
-            ),
+            # Cognito makes the secret; the template holds a reference to it, not its value.
+            secret_object_value={
+                "client_secret": cdk.SecretValue.resource_attribute(
+                    self.exchange_client.node.default_child.attr_client_secret
+                )
+            },
             removal_policy=cdk.RemovalPolicy.DESTROY,
         )
-        self.exchange_secret = placeholder
+        self.exchange_secret = secret
         Config = agentcore.CfnOAuth2CredentialProvider
         provider = Config(
             self,
@@ -179,13 +179,11 @@ class TeamAssistantStack(cdk.Stack):
                     oauth_discovery=Config.Oauth2DiscoveryProperty(
                         discovery_url=self.discovery_url
                     ),
-                    client_id=self.user_pool_client.user_pool_client_id,
-                    # Client id and secret travel in the request body, where Cognito ignores
-                    # the secret; in a Basic header it refuses the request.
+                    client_id=self.exchange_client.user_pool_client_id,
                     client_authentication_method="CLIENT_SECRET_POST",
                     client_secret_source="EXTERNAL",
                     client_secret_config=Config.SecretReferenceProperty(
-                        secret_id=placeholder.secret_arn, json_key="client_secret"
+                        secret_id=secret.secret_arn, json_key="client_secret"
                     ),
                     on_behalf_of_token_exchange_config=Config.OnBehalfOfTokenExchangeConfigProperty(
                         grant_type="TOKEN_EXCHANGE",
@@ -205,7 +203,7 @@ class TeamAssistantStack(cdk.Stack):
 
         The gateway does not pass the caller's token on. It exchanges it (_exchange_provider)
         and sends the issued token, which names the same user; the Runtime verifies it and
-        reads the user from it as before.
+        reads the user from it.
         """
         stack = cdk.Stack.of(self)
 
@@ -296,8 +294,9 @@ class TeamAssistantStack(cdk.Stack):
         return target
 
     def _gateway(self) -> agentcore.CfnGateway:
-        """The address clients call: an AgentCore Gateway that checks the user's token (the
-        same pool, client and audience as the Runtime) before anything reaches the agent.
+        """The address clients call: an AgentCore Gateway that checks the token of the user's
+        login (this pool, the login client, this environment's audience) before anything
+        reaches the agent.
 
         The low-level resource is used on purpose: the Gateway construct always sets the MCP
         protocol and has no target of the Runtime type (aws-cdk-lib 2.275.0). The target that
@@ -347,9 +346,10 @@ class TeamAssistantStack(cdk.Stack):
         return gateway
 
     def _memory_gateway(self) -> agentcore.CfnGateway:
-        """The only way the agent reaches Memory: a gateway that checks the user's token and
-        permits a call only for that user's own actor id and namespaces (docs/adr/0008). A
-        gateway of its own, because access rules refuse every call that no rule permits.
+        """The only way to Memory, and only the agent's: a gateway that takes the token the
+        agent's request came with (docs/adr/0009) and permits a call only for that user's own
+        actor id and namespaces (docs/adr/0008). A gateway of its own, because access rules
+        refuse every call that no rule permits.
         """
         stack = cdk.Stack.of(self)
         # A gateway id is <name>-<10 characters>; the pattern avoids a reference to the
@@ -426,7 +426,9 @@ class TeamAssistantStack(cdk.Stack):
             authorizer_configuration=Config.AuthorizerConfigurationProperty(
                 custom_jwt_authorizer=Config.CustomJWTAuthorizerConfigurationProperty(
                     discovery_url=self.discovery_url,
-                    allowed_clients=[self.user_pool_client.user_pool_client_id],
+                    # Only a token the gateway exchanged for the agent's request: a token from a
+                    # login is refused, so nobody reaches Memory except through the agent.
+                    allowed_clients=[self.exchange_client.user_pool_client_id],
                     allowed_audience=[self.names.audience],
                 )
             ),
@@ -603,8 +605,9 @@ class TeamAssistantStack(cdk.Stack):
         return url
 
     def _guardrail(self) -> bedrock.CfnGuardrail:
-        """Checks text written by others (GitHub issues) for instructions to the assistant
-        before the model reads it (guard.py). Only the PROMPT_ATTACK filter, at LOW."""
+        """Checks the two texts that reach the agent from outside, the user's message and
+        what the GitHub tools return, for instructions to the assistant before the model
+        reads them (guard.py). Only the PROMPT_ATTACK filter, at LOW."""
         guardrail = bedrock.CfnGuardrail(
             self,
             "Guardrail",
@@ -637,10 +640,11 @@ class TeamAssistantStack(cdk.Stack):
                 platform=ecr_assets.Platform.LINUX_ARM64,
             ),
             # The Runtime checks signature, issuer and expiry of the bearer token, that its
-            # client_id claim is this app client and that its aud claim is this environment's
-            # audience, before the request reaches the agent.
+            # client_id claim is the exchange client (a token the gateway got for the user,
+            # not one from a login) and that its aud claim is this environment's audience,
+            # before the request reaches the agent.
             authorizer_configuration=agentcore.RuntimeAuthorizerConfiguration.using_cognito(
-                self.user_pool, [self.user_pool_client], [self.names.audience]
+                self.user_pool, [self.exchange_client], [self.names.audience]
             ),
             # Headers are not passed to the agent unless listed; the agent reads the user id
             # from this one.
@@ -655,10 +659,16 @@ class TeamAssistantStack(cdk.Stack):
                 "GITHUB_PROVIDER": self.names.github_provider,
                 # The hosted page: its return page after a GitHub consent (config.return_url).
                 "WEB_URL": self.web_url,
-                # The guardrail that checks the GitHub tools' results (guard.py).
+                # The guardrail that checks the user's message and the GitHub tools' results
+                # (guard.py).
                 "GUARDRAIL_ID": self.guardrail.attr_guardrail_id,
                 **(TRACING_ENVIRONMENT if self.config.tracing else TRACING_OFF),
             },
+            # On this platform version the Runtime pins a session to the user who created it
+            # (the token's iss and sub): the same session id from another user is refused
+            # before it reaches the agent. Named here so that it does not depend on the
+            # service's default.
+            platform_version=agentcore.PlatformVersion.V2,
             # A session that gets no request for 5 minutes is stopped (default: 15), so an
             # abandoned conversation stops holding memory sooner.
             lifecycle_configuration=agentcore.LifecycleConfiguration(
@@ -669,7 +679,7 @@ class TeamAssistantStack(cdk.Stack):
         # the Runtime has no gateway in its identity chain and is refused even with a valid
         # token. The gateway's request carries that chain only when the gateway itself gets
         # the token for the Runtime (the target's token exchange); with JWT_PASSTHROUGH the
-        # Runtime refused the gateway too. The construct's
+        # Runtime refuses the gateway too. The construct's
         # authorizer has no parameter for this (aws-cdk-lib 2.275.0).
         runtime.node.default_child.add_property_override(
             "AuthorizerConfiguration.CustomJWTAuthorizer.AllowedWorkloadConfiguration",
@@ -728,7 +738,7 @@ class TeamAssistantStack(cdk.Stack):
         )
         role.add_to_principal_policy(
             iam.PolicyStatement(
-                sid="GuardToolResults",
+                sid="CheckIncomingText",
                 actions=["bedrock:ApplyGuardrail"],
                 resources=[self.guardrail.attr_guardrail_arn],
             )
@@ -791,7 +801,7 @@ class TeamAssistantStack(cdk.Stack):
         default token vault, this provider, the workload identity directory and this Runtime's
         identity. No condition on the user: one role serves every user; the user is named by
         the token of the request (identity.py). GetSecretValue: AgentCore reads an EXTERNAL
-        client secret with the caller's credentials (seen when the provider was created).
+        client secret with the caller's credentials.
         """
         stack = cdk.Stack.of(self)
 
@@ -951,7 +961,9 @@ class TeamAssistantStack(cdk.Stack):
             role=role,
         )
 
-    def _users(self) -> tuple[cognito.UserPool, cognito.UserPoolClient]:
+    def _users(
+        self,
+    ) -> tuple[cognito.UserPool, cognito.UserPoolClient, cognito.UserPoolClient]:
         """Who may talk to the agent: a Cognito user pool that issues the JWT (docs/adr/0002)."""
         names = self.names
         pool = cognito.UserPool(
@@ -1001,12 +1013,34 @@ class TeamAssistantStack(cdk.Stack):
         )
         # Without this property Cognito also allows the password (SRP) and custom flows of its
         # API (CreateUserPoolClient, ExplicitAuthFlows). Managed login is the only way in here;
-        # the refresh flow keeps a login alive.
-        # The second flow lets this client exchange a token it issued for a new one of the same
-        # user (RFC 8693, Cognito GetDerivedToken). The gateway does that for every request
-        # (_exchange_provider); Cognito exchanges a token only for the client that issued it
-        # (another client of the pool is refused).
-        client.node.default_child.explicit_auth_flows = [
+        # the refresh flow keeps a login alive. No token exchange: that is the exchange
+        # client's.
+        client.node.default_child.explicit_auth_flows = ["ALLOW_REFRESH_TOKEN_AUTH"]
+        # The client the gateway acts as when it exchanges a user's token for the one it sends
+        # to the Runtime (RFC 8693, _exchange_provider). It has a secret, so only the gateway
+        # can make that token. Nobody logs in with it: it has no login pages (no style, see
+        # below) and a code could not be redeemed without the secret. Cognito still wants the
+        # scope allowed for this client, which takes an OAuth flow and a callback address.
+        exchange = pool.add_client(
+            "ExchangeClient",
+            user_pool_client_name=f"{names.user_pool}-exchange",
+            generate_secret=True,
+            auth_flows=cognito.AuthFlow(),
+            o_auth=cognito.OAuthSettings(
+                flows=cognito.OAuthFlows(authorization_code_grant=True),
+                scopes=[cognito.OAuthScope.OPENID],
+                callback_urls=[f"{self.web_url}/"],
+            ),
+            supported_identity_providers=[cognito.UserPoolClientIdentityProvider.COGNITO],
+            # An exchange issues an access token only, which expires with the login's token.
+            # Should this client ever issue others: 60 minutes each, the shortest Cognito
+            # takes for a refresh token.
+            access_token_validity=cdk.Duration.minutes(60),
+            id_token_validity=cdk.Duration.minutes(60),
+            refresh_token_validity=cdk.Duration.minutes(60),
+            prevent_user_existence_errors=True,
+        )
+        exchange.node.default_child.explicit_auth_flows = [
             "ALLOW_REFRESH_TOKEN_AUTH",
             "ALLOW_TOKEN_EXCHANGE_IMPERSONATION",
         ]
@@ -1044,7 +1078,8 @@ class TeamAssistantStack(cdk.Stack):
             "LoginDomain",
             value=f"https://{domain.domain_name}.auth.{region}.amazoncognito.com",
         )
-        return pool, client
+        cdk.CfnOutput(self, "ExchangeClientId", value=exchange.user_pool_client_id)
+        return pool, client, exchange
 
 
 def _context(app: cdk.App, key: str) -> str:

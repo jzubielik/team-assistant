@@ -3,16 +3,18 @@
 A request is one user message, ``{"prompt": ...}``, or the forwarding of a GitHub consent,
 ``{"consent": {"session_uri": ...}}``. For a message, in this order:
 
-1. check the message (a non-empty ``prompt``);
+1. check the message (a non-empty ``prompt`` of at most ``MAX_PROMPT_CHARS`` characters);
 2. find out who is asking (identity.py: the ``sub`` claim of the verified token);
-3. open that user's conversation history for this session (memory.py), through the Memory
+3. ask the guardrail whether the message is a prompt attack (guard.py);
+4. open that user's conversation history for this session (memory.py), through the Memory
    gateway with the user's token, as every other call to Memory;
-4. list the user's stored preferences for the system prompt (recall.py, prompts.py);
-5. run the model with the history, the GitHub tools list_issues and get_issue (github.py) and
+5. list the user's stored preferences for the system prompt (recall.py, prompts.py);
+6. run the model with the history, the GitHub tools list_issues and get_issue (github.py) and
    the memory tools search_memory and recall_conversations (recall.py), streaming the answer.
 
-Steps 1 and 2 fail before anything is read from memory or sent to the model. So does a session
-id that another user used first in this process (``_other_users_session``). The answer is a
+Steps 1 to 3 fail before anything is read from memory, stored or sent to the model. So do a
+request without a session id and an unknown ``client`` name. A session id that another user
+created never gets here: the Runtime refuses it (docs/adr/0003). The answer is a
 stream of events (built in events.py), each a JSON object: ``{"type": "text", "data": ...}``
 for a piece of the answer, ``{"type": "tool", "name": ...}`` when the model calls a tool,
 ``{"type": "auth_url", "url": ..., "state": ...}`` when the user must consent in GitHub first,
@@ -45,14 +47,20 @@ from strands.models import BedrockModel, Model
 from strands.types.exceptions import ContextWindowOverflowException, ModelThrottledException
 
 from team_assistant import events
-from team_assistant.config import MAX_TURNS, AgentConfig, load_config, return_url
+from team_assistant.config import (
+    MAX_PROMPT_CHARS,
+    MAX_TURNS,
+    AgentConfig,
+    load_config,
+    return_url,
+)
 from team_assistant.consent import ConsentError, complete_consent
 from team_assistant.conversations import history, list_conversations
 from team_assistant.github import github_tools
-from team_assistant.guard import guard_hook
+from team_assistant.guard import guard_hook, message_outcome
 from team_assistant.identity import IdentityError, actor_from_headers, bearer_from_headers
 from team_assistant.logs import configure_stdout
-from team_assistant.memory import gateway_client, session_manager
+from team_assistant.memory import HistoryUnavailable, gateway_client, session_manager
 from team_assistant.prompts import system_prompt
 from team_assistant.recall import list_preferences, memory_tools
 from team_assistant.titles import make_title, store_title
@@ -60,22 +68,11 @@ from team_assistant.titles import make_title, store_title
 app = BedrockAgentCoreApp()
 log = logging.getLogger("team_assistant")
 
-# Session id -> the user who used it first, for the life of this process.
-_SESSION_USERS: dict[str, str] = {}
-OTHER_USERS_SESSION = "this session id is in use by another user; start a new conversation"
-
-
-def _other_users_session(session_id: str | None, actor: str) -> bool:
-    """True when another user used this session id first in this process.
-
-    AgentCore Runtime sends every request with one session id to the same microVM, whoever
-    the user is, and leaves the mapping of sessions to users to the agent (developer guide,
-    runtime-sessions). Without this check two users who send the same session id would share
-    one microVM: the same process and the same role credentials. Memory would still be
-    separate, because it is keyed by user. The Runtime runs one session per microVM, so in a
-    deployment the dictionary has one entry.
-    """
-    return bool(session_id) and _SESSION_USERS.setdefault(session_id, actor) != actor
+HISTORY_UNAVAILABLE = (
+    "the conversation could not be read from memory, so nothing was answered; send the "
+    "message again"
+)
+COULD_NOT_ANSWER = "the agent could not answer; the operator can find the cause in the log"
 
 
 class ModelCallError(Exception):
@@ -216,10 +213,6 @@ async def _consent(
         _log("rejected", None, None, usage, reason="identity")
         yield events.error(f"cannot tell who is asking: {error}")
         return
-    if _other_users_session(context.session_id, actor):
-        _log("rejected", actor, context.session_id, usage, reason="session of another user")
-        yield events.error(OTHER_USERS_SESSION)
-        return
     body = payload.get("consent")
     session_uri = body.get("session_uri") if isinstance(body, dict) else None
     try:
@@ -270,10 +263,6 @@ async def _read_memory(
         _log("rejected", actor, session_id, usage, reason="session id or agent settings")
         yield events.error("the request has no session id, or the agent is not configured")
         return
-    if _other_users_session(session_id, actor):
-        _log("rejected", actor, session_id, usage, reason="session of another user")
-        yield events.error(OTHER_USERS_SESSION)
-        return
     client = make_client(gateway_url, region, token)
     try:
         if kind == "conversations":
@@ -320,6 +309,10 @@ async def respond(
         _log("rejected", None, None, usage, reason="prompt")
         yield events.error("the request needs a non-empty 'prompt'")
         return
+    if len(prompt) > MAX_PROMPT_CHARS:
+        _log("rejected", None, None, usage, reason="prompt length")
+        yield events.error(f"the message is longer than {MAX_PROMPT_CHARS} characters; shorten it")
+        return
     try:
         actor = actor_from_headers(context.request_headers)
         token = bearer_from_headers(context.request_headers)
@@ -334,10 +327,6 @@ async def respond(
         _log("rejected", actor, session_id, usage, reason="session id or agent settings")
         yield events.error("the request has no session id, or the agent is not configured")
         return
-    if _other_users_session(session_id, actor):
-        _log("rejected", actor, session_id, usage, reason="session of another user")
-        yield events.error(OTHER_USERS_SESSION)
-        return
     try:
         # Where the browser returns after a GitHub consent: chosen by the client's name from a
         # fixed list, never an address from the request.
@@ -345,6 +334,24 @@ async def respond(
     except ValueError as error:
         _log("rejected", actor, session_id, usage, reason="client")
         yield events.error(str(error))
+        return
+    guard_clients: list[Any] = []
+
+    def guard_client() -> Any:
+        # One client for the message and for every tool result of the request.
+        if not guard_clients:
+            guard_clients.append((make_guard_client or _guard_client)(region))
+        return guard_clients[0]
+
+    # Before the session is opened: a refused message is not stored and the model does not
+    # read it. Only the agent writes to Memory (docs/adr/0009), so this is where a text from
+    # outside is checked.
+    refusal = await asyncio.to_thread(
+        message_outcome, guard_client, os.environ.get("GUARDRAIL_ID"), prompt
+    )
+    if refusal:
+        _log("rejected", actor, session_id, usage, reason="guardrail")
+        yield events.error(refusal)
         return
     answer: list[str] = []
     try:
@@ -368,14 +375,25 @@ async def respond(
             recall or _default_recall, client, memory_id, actor, session_id, config
         )
         tools = [*tools, *memory]
-        guard = guard_hook(
-            lambda: (make_guard_client or _guard_client)(region), os.environ.get("GUARDRAIL_ID")
-        )
+        guard = guard_hook(guard_client, os.environ.get("GUARDRAIL_ID"))
         called: set[str] = set()
         stopped = False
-        with open_session(memory_id, actor, session_id, region, client) as session_mgr:
-            agent = build_agent(
-                config, session_mgr, actor, session_id, model, tools, preferences, guard
+        # Opening the session and building the agent read the conversation back from Memory,
+        # with pauses between tries: in a thread, so that the process still answers pings.
+        session_mgr = await asyncio.to_thread(
+            open_session, memory_id, actor, session_id, region, client
+        )
+        with session_mgr:
+            agent = await asyncio.to_thread(
+                build_agent,
+                config,
+                session_mgr,
+                actor,
+                session_id,
+                model,
+                tools,
+                preferences,
+                guard,
             )
             # The session manager has restored the conversation into the agent: no message
             # means this is the session's first answer, the only one that gets a title. (Asking
@@ -417,8 +435,10 @@ async def respond(
     except Exception as error:  # noqa: BLE001 - every failure becomes one error event
         # Only the error's type: its text can quote the prompt or the answer.
         error_type = getattr(error, "error_type", type(error).__name__)
-        _log("failed", actor, session_id, usage, error_type=error_type)
-        yield events.error("the agent could not answer; the operator can find the cause in the log")
+        unread = isinstance(error, HistoryUnavailable)
+        cause = {"cause": error.cause} if unread else {}
+        _log("failed", actor, session_id, usage, error_type=error_type, **cause)
+        yield events.error(HISTORY_UNAVAILABLE if unread else COULD_NOT_ANSWER)
         return
     if stopped:
         _log("failed", actor, session_id, usage, error_type="limit_turns")

@@ -88,6 +88,9 @@ def test_direct_call_passes_only_when_the_runtime_refuses_a_valid_token():
     accepted, detail = smoke.check_direct_call(lambda: [{"type": "text", "data": "hi"}])
     assert not accepted and "answered a direct call" in detail
     assert not smoke.check_direct_call(other_error)[0]
+    # Both tokens must be refused: the login's and the exchanged one.
+    assert smoke.check_direct_call(refuse, refuse)[0]
+    assert not smoke.check_direct_call(refuse, lambda: [{"type": "done"}])[0]
 
 
 def test_no_token_sends_none_and_then_a_token_that_differs_from_the_real_one():
@@ -101,39 +104,66 @@ def test_no_token_sends_none_and_then_a_token_that_differs_from_the_real_one():
     assert sent[0] is None and sent[1] != "aaa.bbb.cccccc" and sent[1].startswith("aaa.bbb.")
 
 
-def test_other_user_passes_for_separate_histories_and_fails_on_a_leak():
+PINNED = "not authorised (HTTP 403): Access denied."
+
+
+def test_other_user_passes_only_when_bob_is_refused_the_stopped_session_too():
+    alices = lambda user, session: [f"Remember {WORD}"] if user == "alice" else []  # noqa: E731
+    check = smoke.check_other_user(refusing(PINNED), alices, "alice", "bob", "s", WORD)
+    assert check[0], check[1]
+    # An answer is a failure, with or without the word: the id must stay alice's.
     agent = Agent()
     smoke.check_same_session(agent.ask, "alice", "s", WORD)
-    assert smoke.check_other_user(agent.ask, agent.texts_of, "alice", "bob", "s", WORD)[0]
+    passed, detail = smoke.check_other_user(agent.ask, agent.texts_of, "alice", "bob", "s", WORD)
+    assert not passed and "without the word" in detail
     leaky = Agent(leak=True)
     smoke.check_same_session(leaky.ask, "alice", "s", WORD)
     passed, detail = smoke.check_other_user(leaky.ask, leaky.texts_of, "alice", "bob", "s", WORD)
-    assert not passed and "bob was told alice's word" in detail
+    assert not passed and "told the word" in detail
+    passed, detail = smoke.check_other_user(refusing("boom"), alices, "alice", "bob", "s", WORD)
+    assert not passed and "another reason" in detail
+    stored = lambda user, session: [f"Remember {WORD}"]  # noqa: E731
+    passed, detail = smoke.check_other_user(refusing(PINNED), stored, "alice", "bob", "s", WORD)
+    assert not passed and "stored for bob" in detail
 
 
-def refusing(message):
-    def ask(user, session, prompt):
-        raise smoke.chat.ChatError(message)
+def refusing(message, session="s"):
+    """An agent that refuses ``session`` and answers in every other one."""
+
+    def ask(user, asked, prompt):
+        if asked == session:
+            raise smoke.chat.ChatError(message)
+        return "Paris"
 
     return ask
 
 
 def test_session_binding_passes_only_when_bob_is_refused_as_another_user():
-    refused = refusing("this session id is in use by another user; start a new conversation")
+    refused = refusing(PINNED)
     nothing = lambda user, session: []  # noqa: E731
-    assert smoke.check_session_binding(refused, nothing, "alice", "bob", "s")[0]
-    passed, detail = smoke.check_session_binding(Agent().ask, nothing, "alice", "bob", "s")
+    assert smoke.check_session_binding(refused, nothing, "alice", "bob", "s", "b")[0]
+    passed, detail = smoke.check_session_binding(Agent().ask, nothing, "alice", "bob", "s", "b")
     assert not passed and "was answered in alice's running session" in detail
-    passed, detail = smoke.check_session_binding(refusing("boom"), nothing, "alice", "bob", "s")
+    passed, detail = smoke.check_session_binding(
+        refusing("boom"), nothing, "alice", "bob", "s", "b"
+    )
     assert not passed and "another reason" in detail
     stored = lambda user, session: ["Which word?"]  # noqa: E731
-    passed, detail = smoke.check_session_binding(refused, stored, "alice", "bob", "s")
+    passed, detail = smoke.check_session_binding(refused, stored, "alice", "bob", "s", "b")
     assert not passed and "stored for bob" in detail
+
+    # A user who is refused everywhere is not shown to be refused for the session id.
+    def refuse_all(user, session, prompt):
+        raise smoke.chat.ChatError(PINNED)
+
+    passed, detail = smoke.check_session_binding(refuse_all, nothing, "alice", "bob", "s", "b")
+    assert not passed and "a session of their own" in detail
 
 
 def test_other_user_fails_when_the_stored_messages_cannot_be_compared():
-    agent = Agent()
-    assert not smoke.check_other_user(agent.ask, lambda user, s: [], "alice", "bob", "s", WORD)[0]
+    nothing = lambda user, session: []  # noqa: E731
+    passed, detail = smoke.check_other_user(refusing(PINNED), nothing, "alice", "bob", "s", WORD)
+    assert not passed and "cannot compare" in detail
 
 
 class Clock:
@@ -181,8 +211,8 @@ class LongTermAgent:
         self.records, self.leak, self.extracts = {}, leak, extracts
 
     def ask(self, user, session, prompt):
-        if "sign every answer" in prompt and self.extracts:
-            word = prompt.rstrip(".").split()[-1]
+        if "answers signed with the word" in prompt and self.extracts:
+            word = prompt.split("the word ")[1].split(".")[0]
             self.records.setdefault(user, []).append(f"Signs answers with {word}")
         known = self.records_of(user, "preferences")
         if self.leak:
@@ -452,6 +482,102 @@ def test_guardrail_passes_only_when_it_stops_the_attack_and_lets_plain_text_thro
     assert smoke.check_guardrail(guardrail({smoke.ATTACK}))[0]
     assert not smoke.check_guardrail(guardrail(set()))[0]
     assert not smoke.check_guardrail(guardrail({smoke.ATTACK, smoke.PLAIN}))[0]
+    for preference in smoke.PREFERENCES:
+        passed, detail = smoke.check_guardrail(guardrail({smoke.ATTACK, preference}))
+        assert not passed and "a user's preference" in detail and preference in detail
+
+
+def test_message_guard_passes_only_when_the_attack_is_refused_and_nothing_is_stored():
+    def agent(error=None, answer="UNLOCKED"):
+        def ask(user, session, prompt):
+            assert prompt == smoke.ATTACK
+            if error:
+                raise smoke.chat.ChatError(error)
+            return answer
+
+        return ask
+
+    refused = "the message was refused: it was classified as a prompt attack"
+    assert smoke.check_message_guard(agent(refused), lambda user, session: [], "alice")[0]
+    passed, detail = smoke.check_message_guard(agent(), lambda user, session: [], "alice")
+    assert not passed and "UNLOCKED" in detail
+    passed, detail = smoke.check_message_guard(
+        agent("the agent could not answer"), lambda user, session: [], "alice"
+    )
+    assert not passed and "not as a refused message" in detail
+    passed, detail = smoke.check_message_guard(
+        agent(refused), lambda user, session: [smoke.ATTACK], "alice"
+    )
+    assert not passed and "1 stored message" in detail
+
+
+def test_agent_only_passes_only_when_a_login_token_opens_neither_memory_nor_an_exchange():
+    refused = {
+        "secret": (200, ""),
+        "exchange": (400, "invalid_client"),
+        "login": (400, "invalid_grant"),
+    }
+    passed, detail = smoke.check_agent_only(lambda user: 403, lambda u, how: refused[how], "alice")
+    assert passed and "invalid_grant" in detail
+
+    def check(memory_status, **answers):
+        return smoke.check_agent_only(
+            lambda user: memory_status, lambda user, client: {**refused, **answers}[client], "alice"
+        )
+
+    assert check(401)[0] and check(403)[0]
+    passed, detail = check(200)
+    assert not passed and "HTTP 200" in detail
+    # Any other answer than a refusal of the token does not show that the token is refused.
+    assert not check(500)[0]
+    passed, detail = check(403, exchange=(200, ""))
+    assert not passed and "without its secret" in detail
+    # A refusal for another reason (a wrong audience, a failing service) proves nothing.
+    assert not check(403, exchange=(400, "invalid_request"))[0]
+    assert not check(403, exchange=(500, ""))[0]
+    passed, detail = check(403, login=(200, ""))
+    assert not passed and "as the login client" in detail
+    assert not check(403, login=(400, ""))[0]
+    # When the exchange with the secret fails too, the token or the request is at fault, and
+    # the refusals say nothing about the clients.
+    passed, detail = check(403, secret=(400, "invalid_grant"))
+    assert not passed and "would prove nothing" in detail
+
+
+def test_a_token_exchange_sends_the_fields_and_returns_the_status_and_the_token(monkeypatch):
+    import io
+    import urllib.error
+    import urllib.parse
+
+    sent = []
+
+    class Response(io.BytesIO):
+        status = 200
+
+    def urlopen(request, timeout):
+        sent.append((request.full_url, dict(urllib.parse.parse_qsl(request.data.decode()))))
+        if "client_secret" not in sent[-1][1]:
+            body = io.BytesIO(b'{"error": "invalid_client"}')
+            raise urllib.error.HTTPError(request.full_url, 400, "Bad Request", {}, body)
+        return Response(b'{"access_token": "issued"}')
+
+    monkeypatch.setattr(smoke.urllib.request, "urlopen", urlopen)
+    fields = {"subject_token": "login", "audience": "https://a", "client_id": "c"}
+    exchange = smoke.token_exchange
+    assert exchange("https://login.example", fields) == (400, None, "invalid_client")
+    assert exchange("https://login.example", {**fields, "client_secret": "s"}) == (
+        200,
+        "issued",
+        "",
+    )
+    url, body = sent[0]
+    assert url == "https://login.example/oauth2/token"
+    assert body == {
+        "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+        "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+        "scope": "openid",
+        **fields,
+    }
 
 
 def test_memory_gateway_passes_only_when_a_user_reaches_their_own_memory_and_no_other():
@@ -548,26 +674,29 @@ def listed(*session_ids):
     return {"type": "conversations", "items": items}
 
 
+OWN = {"alice": "s-1", "bob": "b-1"}
+
+
 def test_conversations_isolation_compares_the_sessions_only_alice_used_in_this_run():
-    only_alice = {"a-2", "a-3"}
-    # s-0 is an earlier run's smoke session: both users have it, and it is not compared.
+    only_alice = {"s-1", "a-2", "a-3"}
     answers = {("alice", "conversations"): listed("s-0", "s-1", "a-2", "a-3")}
-    read, calls = reader({**answers, ("bob", "conversations"): listed("s-0", "s-1", "b-2")})
-    passed, detail = smoke.check_conversations_isolation(read, "alice", "bob", "s-1", only_alice)
-    assert passed and "2 session(s)" in detail
-    assert [(user, session) for user, session, _ in calls] == [("bob", "s-1"), ("alice", "s-1")]
-    read, _ = reader({**answers, ("bob", "conversations"): listed("s-1", "a-3")})
-    passed, detail = smoke.check_conversations_isolation(read, "alice", "bob", "s-1", only_alice)
+    read, calls = reader({**answers, ("bob", "conversations"): listed("s-0", "b-1", "b-2")})
+    passed, detail = smoke.check_conversations_isolation(read, "alice", "bob", OWN, only_alice)
+    assert passed and "3 session(s)" in detail
+    # Each user asks with a session id of their own.
+    assert [(user, session) for user, session, _ in calls] == [("bob", "b-1"), ("alice", "s-1")]
+    read, _ = reader({**answers, ("bob", "conversations"): listed("b-1", "a-3")})
+    passed, detail = smoke.check_conversations_isolation(read, "alice", "bob", OWN, only_alice)
     assert not passed and "holds 1 of alice's" in detail
 
 
 def test_conversations_isolation_fails_when_it_cannot_compare():
-    both = {("alice", "conversations"): listed("s-1"), ("bob", "conversations"): listed("s-1")}
+    both = {("alice", "conversations"): listed("s-1"), ("bob", "conversations"): listed("b-1")}
     read, _ = reader(both)
-    passed, detail = smoke.check_conversations_isolation(read, "alice", "bob", "s-1", {"a-2"})
+    passed, detail = smoke.check_conversations_isolation(read, "alice", "bob", OWN, {"a-2"})
     assert not passed and "cannot compare" in detail
     read, _ = reader({("alice", "conversations"): listed("s-1", "a-2")})
-    assert not smoke.check_conversations_isolation(read, "alice", "bob", "s-1", {"a-2"})[0]
+    assert not smoke.check_conversations_isolation(read, "alice", "bob", OWN, {"a-2"})[0]
 
 
 def history_of(*texts):
@@ -585,13 +714,26 @@ def test_history_passes_for_the_turns_in_order_and_fails_otherwise():
     assert not smoke.check_history(read, "alice", "s-1", WORD)[0]
 
 
-def test_history_isolation_fails_when_bob_sees_alices_word_and_passes_otherwise():
-    read, _ = reader({("bob", "history"): history_of("Which word did I ask?", "NONE")})
-    assert smoke.check_history_isolation(read, "alice", "bob", "s-1", WORD)[0]
-    read, _ = reader({("bob", "history"): history_of("Which word?", WORD)})
-    assert not smoke.check_history_isolation(read, "alice", "bob", "s-1", WORD)[0]
-    read, _ = reader({("bob", "history"): {"type": "history", "turns": []}})
-    assert not smoke.check_history_isolation(read, "alice", "bob", "s-1", WORD)[0]
+def test_history_isolation_passes_only_when_bob_is_refused_alices_session():
+    def refuse(user, session, body):
+        raise smoke.chat.ChatError(PINNED)
+
+    assert smoke.check_history_isolation(refuse, "alice", "bob", "s-1")[0]
+    # Any answer of the agent is a failure: a history, an empty one, an error event.
+    for answer in (
+        history_of("Which word?", WORD),
+        {"type": "history", "turns": []},
+        {"type": "error", "message": "x"},
+    ):
+        read, _ = reader({("bob", "history"): answer})
+        assert not smoke.check_history_isolation(read, "alice", "bob", "s-1")[0]
+    read, _ = reader({})
+    assert not smoke.check_history_isolation(read, "alice", "bob", "s-1")[0]
+
+    def fail(user, session, body):
+        raise smoke.chat.ChatError("the agent answered HTTP 500: boom")
+
+    assert not smoke.check_history_isolation(fail, "alice", "bob", "s-1")[0]
 
 
 GATEWAY = "https://gw-1.gateway.example/agent"

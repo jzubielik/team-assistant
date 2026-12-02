@@ -10,7 +10,13 @@ export class Composer {
   private busy = false;
 
   constructor(private readonly onSend: (text: string) => void) {
-    this.box = h("textarea", { rows: "1", placeholder: "Message team-assistant…", "aria-label": "Message" });
+    this.box = h("textarea", {
+      rows: "1",
+      placeholder: "Message team-assistant…",
+      "aria-label": "Message",
+      // The agent takes no longer message (MAX_PROMPT_CHARS in the agent's config.py).
+      maxlength: "10000",
+    });
     this.button = h("button", { type: "submit", class: "send", "aria-label": "Send" }, icon("send"));
     const form = h("form", {}, this.box, this.button);
     this.element = h(

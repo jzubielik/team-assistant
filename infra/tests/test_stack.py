@@ -110,10 +110,14 @@ def test_runtime_accepts_only_tokens_of_this_pools_client_bound_to_this_agent():
     (runtime,) = resources(TEMPLATE, "AWS::BedrockAgentCore::Runtime")
     properties = runtime["Properties"]
     assert properties["AgentRuntimeName"] == "team_assistant_dev_runtime"
+    # The platform version on which the Runtime pins a session to the user who created it.
+    assert properties["PlatformVersion"] == "V2"
     (pool_id,) = [
         k for k, r in TEMPLATE["Resources"].items() if r["Type"] == "AWS::Cognito::UserPool"
     ]
-    client_id = _client_id("cli")
+    # The exchange client only: a token from a login is not enough, the gateway must have
+    # exchanged it.
+    client_id = _client_id("exchange")
     authorizer = properties["AuthorizerConfiguration"]["CustomJWTAuthorizer"]
     assert authorizer["AllowedClients"] == [{"Ref": client_id}]
     # Both are checked: a token of this client that was not bound to this agent is refused.
@@ -317,7 +321,7 @@ def test_runtime_role_can_apply_this_guardrail_only():
         for policy in resources(TEMPLATE, "AWS::IAM::Policy")
         for s in policy["Properties"]["PolicyDocument"]["Statement"]
     }
-    guard = statements["GuardToolResults"]
+    guard = statements["CheckIncomingText"]
     assert guard["Action"] == "bedrock:ApplyGuardrail"
     assert guard["Resource"] == {"Fn::GetAtt": ["Guardrail", "GuardrailArn"]}
     assert guard["Effect"] == "Allow"
@@ -509,13 +513,9 @@ def test_app_client_is_public_and_uses_the_authorization_code_flow_only():
     assert "PageDistribution" in str(properties["LogoutURLs"][1])
     assert properties["SupportedIdentityProviders"] == ["COGNITO"]
     assert "client_credentials" not in str(properties)
-    # Direct password flows are off: only managed login can log a user in.
-    # The token exchange flow: the gateway exchanges a user's token as this client, because
-    # Cognito exchanges a token only for the client that issued it.
-    assert properties["ExplicitAuthFlows"] == [
-        "ALLOW_REFRESH_TOKEN_AUTH",
-        "ALLOW_TOKEN_EXCHANGE_IMPERSONATION",
-    ]
+    # Direct password flows are off: only managed login can log a user in. No token exchange:
+    # a user's token cannot be turned into the one the Runtime and the Memory gateway accept.
+    assert properties["ExplicitAuthFlows"] == ["ALLOW_REFRESH_TOKEN_AUTH"]
     assert (properties["AccessTokenValidity"], properties["TokenValidityUnits"]["AccessToken"]) == (
         60,
         "minutes",
@@ -571,8 +571,7 @@ def _provider(suffix: str) -> dict:
 
 
 def test_exchange_provider_lets_the_gateway_exchange_a_users_token_at_this_pool():
-    # Cognito exchanges a token only for the app client that issued it, so the
-    # provider acts as the login client, which has no secret.
+    # The provider acts as the exchange client and proves it with that client's secret.
     provider = _provider("exchange")
     properties = provider["Properties"]
     assert properties["Name"] == "team-assistant-dev-exchange"
@@ -580,10 +579,9 @@ def test_exchange_provider_lets_the_gateway_exchange_a_users_token_at_this_pool(
     (pool_id,) = _ids("AWS::Cognito::UserPool")
     custom = properties["Oauth2ProviderConfigInput"]["CustomOauth2ProviderConfig"]
     assert {"Ref": pool_id} in custom["OauthDiscovery"]["DiscoveryUrl"]["Fn::Join"][1]
-    assert custom["ClientId"] == {"Ref": _client_id("cli")}
-    # AgentCore wants a client secret for this method; the login client has none, and Cognito
-    # ignores one sent in the request body for such a client. So
-    # the secret is a generated value that no one ever has to know, never in the template.
+    exchange_id = _client_id("exchange")
+    assert custom["ClientId"] == {"Ref": exchange_id}
+    # The secret is the one Cognito made for the client: the template refers to it.
     assert custom["ClientAuthenticationMethod"] == "CLIENT_SECRET_POST"
     assert "ClientSecret" not in custom
     assert custom["ClientSecretSource"] == "EXTERNAL"
@@ -591,17 +589,43 @@ def test_exchange_provider_lets_the_gateway_exchange_a_users_token_at_this_pool(
         "SecretId": {"Ref": _secret_id("exchange")},
         "JsonKey": "client_secret",
     }
-    placeholder = TEMPLATE["Resources"][_secret_id("exchange")]
-    assert placeholder["Properties"]["Name"] == "team-assistant/dev/exchange"
-    assert "SecretString" not in placeholder["Properties"]
-    assert placeholder["Properties"]["GenerateSecretString"]["GenerateStringKey"] == "client_secret"
-    assert placeholder["DeletionPolicy"] == "Delete"
+    secret = TEMPLATE["Resources"][_secret_id("exchange")]
+    assert secret["Properties"]["Name"] == "team-assistant/dev/exchange"
+    assert "GenerateSecretString" not in secret["Properties"]
+    assert _flat(secret["Properties"]["SecretString"]) == (
+        f'{{"client_secret":"<{exchange_id}.ClientSecret>"}}'
+    )
+    assert secret["DeletionPolicy"] == "Delete"
     assert custom["OnBehalfOfTokenExchangeConfig"] == {
         "GrantType": "TOKEN_EXCHANGE",
         "TokenExchangeGrantTypeConfig": {"ActorTokenContent": "NONE"},
     }
     assert provider["DeletionPolicy"] == "Delete"
-    assert len(_ids("AWS::Cognito::UserPoolClient")) == 1
+
+
+def test_the_exchange_client_has_a_secret_and_is_the_only_one_that_exchanges_tokens():
+    properties = TEMPLATE["Resources"][_client_id("exchange")]["Properties"]
+    assert properties["GenerateSecret"] is True
+    assert properties["ExplicitAuthFlows"] == [
+        "ALLOW_REFRESH_TOKEN_AUTH",
+        "ALLOW_TOKEN_EXCHANGE_IMPERSONATION",
+    ]
+    # Cognito exchanges a token only for a client that is allowed the token's scope.
+    assert properties["AllowedOAuthScopes"] == ["openid"]
+    assert properties["AllowedOAuthFlows"] == ["code"]
+    assert "client_credentials" not in str(properties)
+    # No token of this client outlives the login it was made from by more than an hour.
+    for kind, name in (("Access", "AccessToken"), ("Id", "IdToken"), ("Refresh", "RefreshToken")):
+        assert properties[f"{kind}TokenValidity"] == 60
+        assert properties["TokenValidityUnits"][name] == "minutes"
+    assert len(_ids("AWS::Cognito::UserPoolClient")) == 2
+    exchanging = [
+        k
+        for k in _ids("AWS::Cognito::UserPoolClient")
+        if "EXCHANGE" in str(TEMPLATE["Resources"][k]["Properties"]["ExplicitAuthFlows"])
+    ]
+    assert exchanging == [_client_id("exchange")]
+    # No login pages: only the login client has a style (see the next test).
 
 
 def test_app_client_has_the_default_managed_login_style():
@@ -739,11 +763,16 @@ def _flat(value) -> str:
     return "<{}>".format(value["Ref"])
 
 
-def test_memory_gateway_takes_the_same_tokens_and_enforces_the_access_rules():
+def test_memory_gateway_takes_only_exchanged_tokens_and_enforces_the_access_rules():
     properties = _gateway("team-assistant-dev-memory")["Properties"]
     agent = _gateway("team-assistant-dev-gateway")["Properties"]
     assert properties["AuthorizerType"] == "CUSTOM_JWT"
-    assert properties["AuthorizerConfiguration"] == agent["AuthorizerConfiguration"]
+    # As the gateway in front of the agent, except for the client: a token from a login is
+    # refused here, so only the agent, which gets the exchanged token, reaches Memory.
+    (authorizer,) = properties["AuthorizerConfiguration"].values()
+    (agents,) = agent["AuthorizerConfiguration"].values()
+    assert authorizer == {**agents, "AllowedClients": [{"Ref": _client_id("exchange")}]}
+    assert agents["AllowedClients"] == [{"Ref": _client_id("cli")}]
     # No protocol type: a connector target is plain HTTP.
     assert "ProtocolType" not in properties
     (engine_id,) = _ids("AWS::BedrockAgentCore::PolicyEngine")
@@ -885,6 +914,7 @@ def test_outputs():
     assert set(outputs) == {
         "UserPoolId",
         "UserPoolClientId",
+        "ExchangeClientId",
         "DiscoveryUrl",
         "LoginDomain",
         "Audience",

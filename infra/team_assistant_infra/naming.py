@@ -16,7 +16,7 @@ or, where CDK does not validate, from the AWS API model in botocore 1.44.2:
   without the account id, which the browser would otherwise show in the login address.
 - GitHub credential provider team-assistant-<env>-github: [a-zA-Z0-9\\-_]+, 1..128
   (bedrock-agentcore-control CredentialProviderName).
-- Exchange credential provider team-assistant-<env>-exchange and its placeholder secret
+- Exchange credential provider team-assistant-<env>-exchange and its client secret
   team-assistant/<env>/exchange: the same rules as the GitHub provider and secret.
 - GitHub client secret team-assistant/<env>/github: letters, digits and /_+=.@-, <= 512, not
   ending in "-" and six characters (CloudFormation reference, AWS::SecretsManager::Secret).

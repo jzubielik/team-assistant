@@ -18,6 +18,8 @@ import { conversationsUnavailable, renderConversations } from "./ui/sidebar";
 
 // Who is signed in, and how to get a valid access token (Cognito, or the mock).
 export interface SignedIn {
+  // The token's sub; empty when the token has none.
+  id: string;
   user: string;
   token(): Promise<string>;
   signOut(): void;
@@ -54,7 +56,7 @@ export class App {
   // The consent the current question waits for: its state (kept in memory only) and its card.
   private waiting: { state: string; card: ConsentCard } | null = null;
   private channel: BroadcastChannel | null = null;
-  private readonly current = new CurrentConversation(window.sessionStorage);
+  private current!: CurrentConversation;
   private items: ConversationItem[] = [];
   private readonly titles = new Map<string, string>();
   // One runtime session for listing conversations, per load of the page: every new session id
@@ -73,6 +75,7 @@ export class App {
     this.layout.newConversation.addEventListener("click", () => this.newConversation());
     this.layout.endSession.addEventListener("click", () => void this.endSession());
     this.layout.signOut.addEventListener("click", () => this.auth.signOut());
+    this.current = new CurrentConversation(window.sessionStorage, this.auth.id);
     const restored = this.current.get();
     if (restored) void this.open(restored);
     else this.chat.showEmpty(this.auth.user);

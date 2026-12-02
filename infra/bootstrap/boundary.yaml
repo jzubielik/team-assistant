@@ -85,7 +85,7 @@ Resources:
             Resource:
               - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:policy-engine/${MemoryName}-*
               - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:gateway/team-assistant-${Env}-memory-*
-          - Sid: GuardToolResults
+          - Sid: CheckIncomingText
             # The guardrail's ARN holds a generated id, not its name: its tags pick it.
             Effect: Allow
             Action: bedrock:ApplyGuardrail
@@ -120,7 +120,7 @@ Resources:
             Action: secretsmanager:GetSecretValue
             Resource:
               - !Sub arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:team-assistant/${Env}/github-*
-              # The placeholder secret of the gateway's token exchange provider.
+              # The client secret of the gateway's token exchange provider.
               - !Sub arn:${AWS::Partition}:secretsmanager:*:${AWS::AccountId}:secret:team-assistant/${Env}/exchange-*
           - Sid: GatewayInvoke
             # The gateway's role relays accepted requests to this environment's Runtime.

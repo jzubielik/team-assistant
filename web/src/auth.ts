@@ -55,7 +55,7 @@ export function logoutUrl(cfg: Config, redirectUri: string): string {
   return `${cfg.loginDomain}/logout?${query}`;
 }
 
-// The claims of a token, for showing the user's name. Not a check: the gateway and the
+// The claims of a token, for the user's name and id. Not a check: the gateway and the
 // Runtime verify every token.
 export function claims(token: string): Record<string, unknown> {
   try {

@@ -99,13 +99,27 @@ describe("CurrentConversation", () => {
 
   it("keeps the open conversation across a reload of the tab", () => {
     const store = storage();
-    new CurrentConversation(store).set("session-123");
-    expect(new CurrentConversation(store).get()).toBe("session-123");
+    new CurrentConversation(store, "alice").set("session-123");
+    expect(new CurrentConversation(store, "alice").get()).toBe("session-123");
+  });
+
+  it("does not hand one user's conversation to another user of the same tab", () => {
+    const store = storage();
+    new CurrentConversation(store, "alice").set("session-123");
+    expect(new CurrentConversation(store, "bob").get()).toBeNull();
+    new CurrentConversation(store, "bob").clear();
+    expect(new CurrentConversation(store, "alice").get()).toBe("session-123");
+  });
+
+  it("keeps nothing for a user without an id", () => {
+    const store = storage();
+    new CurrentConversation(store, "").set("session-123");
+    expect(new CurrentConversation(store, "").get()).toBeNull();
   });
 
   it("forgets it for a new conversation", () => {
     const store = storage();
-    const current = new CurrentConversation(store);
+    const current = new CurrentConversation(store, "alice");
     current.set("session-123");
     current.clear();
     expect(current.get()).toBeNull();
@@ -123,7 +137,7 @@ describe("CurrentConversation", () => {
         throw new Error("denied");
       },
     } as unknown as Storage;
-    const current = new CurrentConversation(broken);
+    const current = new CurrentConversation(broken, "alice");
     expect(() => current.set("s")).not.toThrow();
     expect(current.get()).toBeNull();
   });

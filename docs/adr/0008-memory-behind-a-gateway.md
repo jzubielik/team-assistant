@@ -12,10 +12,12 @@ access control for Memory").
 
 ## Decision
 
-- **A second gateway, for Memory only**, with inbound `CUSTOM_JWT`: the same pool, login
-  client and audience as the first (docs/adr/0004). Its one target is the connector
-  `agentcore-memory` for this environment's Memory; the gateway calls Memory with its own role
-  (`GATEWAY_IAM_ROLE`). A gateway of its own, because access rules refuse every call that no
+- **A second gateway, for Memory only**, with inbound `CUSTOM_JWT`: the same pool and
+  audience as the first (docs/adr/0004) and the exchange client as the only allowed client
+  (docs/adr/0009). Its one target is
+  the connector `agentcore-memory` for this environment's Memory; the gateway calls Memory
+  with its own role (`GATEWAY_IAM_ROLE`). A gateway of its own, because access rules refuse
+  every call that no
   rule permits.
 - **Access rules** (Cedar, a policy engine in mode `ENFORCE`): a call for events or sessions
   passes only when its `actorId` equals the token's `sub`; a call for records only when its
@@ -44,16 +46,14 @@ access control for Memory").
 
 - A call that names another user's actor id or namespace is refused by the gateway, whatever
   the agent's code does (`make smoke`, "memory gateway").
-- A signed-in user can call the Memory gateway with their own token: read and add their own
-  events and read their own records, nothing of another user. A gateway with a JWT
-  authorizer cannot be limited to the agent.
+- The gateway accepts only exchanged tokens (docs/adr/0009); a login token is rejected.
 - The agent holds the token of the user it is answering, so a taken-over agent can reach that
   user's memory, and no other's.
 - A token without the namespace claims is refused for records; events still pass.
 - The agent uses the token it got with the request for the whole request: if the token
   expires before the answer is stored, the answer was streamed and the request ends with an
   error.
-- The operator's scripts call Memory with the operator's credentials, as before: the Memory
+- The operator's scripts call Memory with the operator's credentials: the Memory
   has no resource policy.
 - The agent works only after `make deploy`'s step with the two rules, which rests on
   behaviour of the service that no document describes. Without it the agent answers no
@@ -61,4 +61,4 @@ access control for Memory").
   rule that someone creates for one of the two operations brings the refusal back until
   `make deploy` runs again. While the step runs, the user's own reads are refused.
 - A Lambda function, a policy engine with four policies, a gateway with its target and role,
-  and a sixth execution policy; `make bootstrap` before the deploy.
+  and a sixth execution policy.

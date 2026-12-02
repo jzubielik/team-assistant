@@ -369,7 +369,9 @@ BOUNDARY_WIDE = {
     "Model": "the role's own policy names the configured model",
     "Traces": "the actions have no resource",
     "Metrics": "limited by namespace",
-    "GuardToolResults": "a guardrail ARN holds a generated id; limited by the project and env tags",
+    "CheckIncomingText": (
+        "a guardrail ARN holds a generated id; limited by the project and env tags"
+    ),
 }
 
 

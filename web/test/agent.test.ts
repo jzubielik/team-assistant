@@ -50,6 +50,13 @@ describe("invoke", () => {
     ]);
   });
 
+  it("tells a refused session id from a refused token", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 403 })));
+    expect(await all(invoke(cfg, "tok", "session-x", { prompt: "x" }))).toEqual([
+      { type: "error", message: "not allowed (HTTP 403): start a new conversation; if that fails, sign in again" },
+    ]);
+  });
+
   it("turns another HTTP status into one error event", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 502 })));
     expect(await all(invoke(cfg, "tok", "session-x", { prompt: "x" }))).toEqual([
