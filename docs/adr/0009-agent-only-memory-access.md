@@ -51,6 +51,6 @@ Rejected:
   agent rejects every message.
 - The filter at strength `LOW` blocks only high-confidence detections. It can reject a
   harmless message (false positive), and it does not block text that only instructs the
-  assistant how to behave in future. Such text, from a user's message or a GitHub issue, can
-  become a long-term record of that user (docs/security.md, residual risks).
+  assistant how to behave in future. Such text in a user's message can become a long-term
+  record of that user (docs/security.md, residual risks).
 - `make smoke` tests the controls: "message guard", "agent only".

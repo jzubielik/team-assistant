@@ -51,7 +51,7 @@ The last column names the `make smoke` check that tests the control.
 | Holder of a user's login token | The agent, as that user | JWT authorizers of the Runtime and the Memory gateway (exchanged tokens only) | `direct call`, `agent only` |
 | Signed-in user | Own conversations and long-term memory, through the agent | Memory gateway access rules; Runtime session binding | `memory gateway`, `session binding`, `other user` |
 | User sending a prompt attack | None if the guardrail flags the message | Guardrail check of the user's message (agent) | `message guard` |
-| Author of a GitHub issue | Text read by the model, marked as data, when a user asks about the repository; stored with the conversation | Guardrail check of GitHub tool results (agent) | `guardrail` (guardrail verdicts only; the agent's check has unit tests) |
+| Author of a GitHub issue | Text read by the model, marked as data, when a user asks about the repository; stored as a blob in that conversation's history, outside long-term extraction | Guardrail check of GitHub tool results (agent) | `guardrail` (guardrail verdicts only; the agent's check has unit tests) |
 | Holder of the exchange client's secret and a user's token | That user's memory, through the Memory gateway | IAM permissions on the secret | `memory gateway` uses this path |
 
 ## Runtime role
@@ -246,8 +246,10 @@ The Runtime stores the container's stdout in its log group; that cannot be switc
   and through `cognito-idp:DescribeUserPoolClient` by the deploy role and the operator.
 - The guardrail's filter at strength `LOW` blocks only high-confidence detections. Text that
   only instructs the assistant how to behave in future can pass and become a long-term
-  record. From a user's message it affects that user's later conversations; from a GitHub
-  issue it is third-party text that affects a user who asks about that repository.
+  record that affects that user's later conversations.
+- The result of a GitHub tool is stored as a blob, which Memory does not extract records
+  from. The assistant's answer about an issue is stored as a conversational message: issue
+  text the answer repeats can reach a summary or a fact of that user.
 - The filter can reject a harmless message (false positive). The user is asked to rephrase
   it.
 - Agent output and the records Memory extracts are not screened.
