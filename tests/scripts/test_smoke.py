@@ -250,6 +250,14 @@ def test_memory_search_fails_without_a_record_without_the_tool_or_without_the_fa
     assert not passed and "does not hold the fact" in detail
 
 
+def test_new_session_fails_when_the_answer_does_not_follow_the_stored_preference():
+    stored = [f"Signs answers with {WORD}"]
+    passed, _ = smoke.check_new_session(
+        lambda *a: "NONE", lambda user, strategy: stored, no_wait, "alice", WORD
+    )
+    assert not passed
+
+
 def test_isolation_passes_for_separate_users_and_fails_on_a_leak():
     agent = LongTermAgent()
     smoke.check_new_session(agent.ask, agent.records_of, no_wait, "alice", WORD)
