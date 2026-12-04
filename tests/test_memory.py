@@ -74,7 +74,7 @@ def test_session_manager_is_built_from_the_three_ids_and_uses_the_given_client(m
     built = []
 
     class Fake:
-        def __init__(self, config, region_name=None, boto_session=None):
+        def __init__(self, config, region_name=None, boto_session=None, converter=None):
             built.append((config, region_name, boto_session))
 
     monkeypatch.setattr(memory, "RestoringSessionManager", Fake)

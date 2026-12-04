@@ -101,7 +101,9 @@ secret are in Secrets Manager.
    gets at most six turns (a model call and the tool calls it asks for); one whose sixth turn
    still asks for a tool ends with an error event. The result of a GitHub tool is checked by the
    guardrail first; a result it flags, or
-   one that cannot be checked, is replaced by a refusal before the model reads it. Before a
+   one that cannot be checked, is replaced by a refusal before the model reads it. The result
+   is stored as a blob: it is restored with the session's history, and Memory extracts no
+   long-term record from it. Before a
    model call that would fill 70 % of the model's context window, the agent first replaces
    the oldest messages by a summary the same model writes (one more model call); the summary
    is stored with the agent's state and restored with the session. The stored events, and so

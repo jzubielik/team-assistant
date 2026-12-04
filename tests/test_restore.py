@@ -261,3 +261,28 @@ def test_the_user_is_told_that_the_conversation_could_not_be_read(context, agent
     store.wrong.clear()
     assert request("Which word?")[-1]["type"] == "done"
     assert "plum" in str(model.calls[-1]["messages"])
+
+
+def _tool_turn(tool: str) -> list[dict]:
+    call = {"toolUse": {"toolUseId": f"t-{tool}", "name": tool, "input": {}}}
+    result = {"toolUseId": f"t-{tool}", "status": "success", "content": [{"text": "#1 A bug"}]}
+    return [
+        {"role": "assistant", "content": [call]},
+        {"role": "user", "content": [{"toolResult": result}]},
+    ]
+
+
+def test_a_github_tool_result_is_stored_as_a_blob_and_read_back():
+    from strands.types.session import SessionMessage
+
+    store = Memory()
+    turns = [*_tool_turn("list_issues"), *_tool_turn("search_memory")]
+    with memory.session_manager(*IDS, "eu-west-1", store) as manager:
+        for index, message in enumerate(turns):
+            manager.create_message(IDS[2], "default", SessionMessage.from_message(message, index))
+        restored = manager.list_messages(IDS[2], "default")
+    kinds = [next(iter(event["payload"][0])) for event in store.events[-len(turns) :]]
+    # Memory makes long-term records of conversational payloads only: an issue's text, which
+    # a third party writes, is kept out of them; the other messages are stored as before.
+    assert kinds == ["conversational", "blob", "conversational", "conversational"]
+    assert [m.message for m in restored] == turns

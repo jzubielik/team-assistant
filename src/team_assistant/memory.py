@@ -22,6 +22,9 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import boto3
+from bedrock_agentcore.memory.integrations.strands.bedrock_converter import (
+    AgentCoreMemoryConverter,
+)
 from bedrock_agentcore.memory.integrations.strands.config import AgentCoreMemoryConfig
 from bedrock_agentcore.memory.integrations.strands.session_manager import (
     MAX_FETCH_ALL_RESULTS,
@@ -33,6 +36,7 @@ from strands.types.exceptions import SessionException
 from strands.types.session import Session, SessionAgent, SessionMessage, SessionType
 
 from team_assistant.config import MEMORY_TARGET
+from team_assistant.guard import GUARDED_TOOLS
 
 log = logging.getLogger("team_assistant")
 
@@ -95,8 +99,37 @@ def session_manager(
     config = AgentCoreMemoryConfig(memory_id=memory_id, actor_id=actor_id, session_id=session_id)
     # The manager builds its clients from the session when it is created.
     return RestoringSessionManager(
-        config, region_name=region, boto_session=_Session(client, region)
+        config,
+        region_name=region,
+        boto_session=_Session(client, region),
+        converter=StoredMessages(),
     )
+
+
+class StoredMessages(AgentCoreMemoryConverter):
+    """The SDK's converter, made to store the result of a GitHub tool as a blob.
+
+    Memory extracts long-term records from conversational payloads and not from blobs, and
+    an issue's text is written by a third party. A blob is still read back into the history
+    of its session. One object per session manager: a result names its call only by id, so
+    the ids of the GitHub calls are kept from the messages that made them.
+    """
+
+    def __init__(self) -> None:
+        self._calls: set[str] = set()
+        self._blobs: set[str] = set()
+
+    def message_to_payload(self, session_message: SessionMessage) -> list[tuple[str, str]]:
+        payload = super().message_to_payload(session_message)
+        for block in session_message.message.get("content", []):
+            if block.get("toolUse", {}).get("name") in GUARDED_TOOLS:
+                self._calls.add(block["toolUse"]["toolUseId"])
+            elif payload and block.get("toolResult", {}).get("toolUseId") in self._calls:
+                self._blobs.add(payload[0][0])
+        return payload
+
+    def exceeds_conversational_limit(self, message: tuple[str, str]) -> bool:
+        return message[0] in self._blobs or super().exceeds_conversational_limit(message)
 
 
 class RestoringSessionManager(AgentCoreMemorySessionManager):
