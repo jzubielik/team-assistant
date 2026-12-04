@@ -137,7 +137,7 @@ def _issue(repository: str, number: int, token: str) -> str:
 def _token(on_auth_url, custom_state, return_url):
     """requires_access_token for the asking user's GitHub token (module docstring)."""
     return requires_access_token(
-        provider_name=os.environ.get("GITHUB_PROVIDER", ""),
+        provider_name=os.environ["GITHUB_PROVIDER"],
         scopes=[],
         auth_flow="USER_FEDERATION",
         on_auth_url=on_auth_url,

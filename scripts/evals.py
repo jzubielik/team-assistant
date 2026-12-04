@@ -304,7 +304,7 @@ def main(argv: list[str] | None = None) -> int:
         "out",
     ):
         parser.add_argument(f"--{name}", required=True)
-    parser.add_argument("--runs", type=int, default=1)
+    parser.add_argument("--runs", type=int, required=True)
     args = parser.parse_args(argv)
     if not LABEL.fullmatch(args.label):
         parser.error("--label takes lower-case letters, digits and hyphens")

@@ -60,7 +60,6 @@ import re
 from dataclasses import dataclass
 
 PROJECT = "team-assistant"
-DEFAULT_ENV = "dev"
 
 CDK_QUALIFIER = "teamasst"
 TOOLKIT_STACK = "TeamAssistantToolkit"

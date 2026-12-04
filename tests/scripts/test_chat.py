@@ -23,6 +23,7 @@ ARGS = [
     "--gateway-url", GATEWAY, "--gateway-target", "agent",
     "--login-domain", "https://login.example.com",
     "--client-id", "client-1", "--env", "dev", "--user", "alice",
+    "--return-url", "http://localhost:8977/github/callback",
 ]  # fmt: skip
 
 
@@ -43,9 +44,6 @@ def test_invoke_url_is_the_gateways_target():
     assert chat.invoke_url(GATEWAY, "agent") == f"{GATEWAY}/agent/invocations"
     # Only the origin of the stack output is used: a gateway address may end in a path.
     assert chat.invoke_url(GATEWAY + "/mcp", "agent") == f"{GATEWAY}/agent/invocations"
-    for bad in ("http://gateway.example.com", "gateway.example.com", ""):
-        with pytest.raises(chat.ChatError, match="gateway"):
-            chat.invoke_url(bad, "agent")
 
 
 def test_runtime_url_is_the_direct_address_of_the_runtime():
@@ -58,8 +56,6 @@ def test_stop_url_goes_through_the_gateway():
     # The Runtime accepts only the gateway, so a session is stopped through it too
     # (<gateway>/<target>/stopruntimesession).
     assert chat.stop_url(GATEWAY, "agent") == f"{GATEWAY}/agent/stopruntimesession"
-    with pytest.raises(chat.ChatError, match="gateway"):
-        chat.stop_url("http://gateway.example.com", "agent")
 
 
 def test_new_session_ids_are_long_enough_and_differ():

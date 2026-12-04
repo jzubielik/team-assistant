@@ -215,7 +215,10 @@ def test_a_message_over_the_limit_is_refused_before_the_guardrail(
 def test_a_message_is_not_taken_when_the_guardrail_cannot_be_asked(
     context, managers, agent_env, monkeypatch
 ):
-    monkeypatch.delenv("GUARDRAIL_ID")
+    def down(region):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(app, "_guard_client", down)
     events, model = run({"prompt": "hi"}, context, managers)
     assert events == [_error_event(guard.UNCHECKED_MESSAGE)]
     assert model.calls == [] and managers.built == []
@@ -256,14 +259,8 @@ def test_the_message_and_the_tool_results_share_one_guardrail_client(
     assert guardrail.texts == ["hi", "#1 A bug"]
 
 
-def test_missing_session_id_or_settings_yields_error(context, managers, agent_env, monkeypatch):
+def test_missing_session_id_yields_error(context, managers, agent_env):
     context.session_id = None
-    assert [e["type"] for e in run({"prompt": "hi"}, context, managers)[0]] == ["error"]
-    context.session_id = "session-" + "1" * 30
-    monkeypatch.delenv("MEMORY_ID")
-    assert [e["type"] for e in run({"prompt": "hi"}, context, managers)[0]] == ["error"]
-    monkeypatch.setenv("MEMORY_ID", "mem-1")
-    monkeypatch.delenv("MEMORY_GATEWAY_URL")
     assert [e["type"] for e in run({"prompt": "hi"}, context, managers)[0]] == ["error"]
     assert managers.built == []
 

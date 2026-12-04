@@ -27,7 +27,6 @@ from team_assistant.config import (
 )
 from team_assistant_infra.naming import (
     CDK_QUALIFIER,
-    DEFAULT_ENV,
     GATEWAY_TARGET,
     PROJECT,
     ROLE_PATH,
@@ -117,7 +116,7 @@ class TeamAssistantStack(cdk.Stack):
         *,
         names: Names,
         config: AgentConfig | None = None,
-        github_client_id: str = "placeholder",
+        github_client_id: str,
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -195,7 +194,6 @@ class TeamAssistantStack(cdk.Stack):
                 )
             ),
         )
-        provider.apply_removal_policy(cdk.RemovalPolicy.DESTROY)
         return provider
 
     def _gateway_target(self) -> agentcore.CfnGatewayTarget:
@@ -288,7 +286,6 @@ class TeamAssistantStack(cdk.Stack):
                 )
             ],
         )
-        target.apply_removal_policy(cdk.RemovalPolicy.DESTROY)
         # The role's policy exists before the target is created.
         target.node.add_dependency(self.gateway_role)
         return target
@@ -340,7 +337,6 @@ class TeamAssistantStack(cdk.Stack):
                 )
             ),
         )
-        gateway.apply_removal_policy(cdk.RemovalPolicy.DESTROY)
         self.gateway_role = role
         cdk.CfnOutput(self, "GatewayUrl", value=gateway.attr_gateway_url)
         return gateway
@@ -378,7 +374,6 @@ class TeamAssistantStack(cdk.Stack):
             name=self.names.policy_engine,
             description=f"Access rules of the team-assistant Memory gateway, env {self.names.env}",
         )
-        engine.apply_removal_policy(cdk.RemovalPolicy.DESTROY)
         # The role serves every user: which user's memory a call may reach is decided by the
         # access rules, before the gateway uses the role.
         role.add_to_principal_policy(
@@ -436,7 +431,6 @@ class TeamAssistantStack(cdk.Stack):
                 arn=engine.attr_policy_engine_arn, mode="ENFORCE"
             ),
         )
-        gateway.apply_removal_policy(cdk.RemovalPolicy.DESTROY)
         # The role can read the access rules before the gateway is created.
         gateway.node.add_dependency(role)
         Target = agentcore.CfnGatewayTarget
@@ -461,7 +455,6 @@ class TeamAssistantStack(cdk.Stack):
                 )
             ],
         )
-        target.apply_removal_policy(cdk.RemovalPolicy.DESTROY)
         # The role's policy exists before the target is created.
         target.node.add_dependency(role)
         for name, statement in self._memory_rules(gateway.attr_gateway_arn).items():
@@ -475,7 +468,6 @@ class TeamAssistantStack(cdk.Stack):
                     cedar=agentcore.CfnPolicy.CedarPolicyProperty(statement=statement)
                 ),
             )
-            rule.apply_removal_policy(cdk.RemovalPolicy.DESTROY)
             # A rule is checked against the operations of the gateway's target.
             rule.node.add_dependency(target)
         cdk.CfnOutput(self, "MemoryGatewayUrl", value=gateway.attr_gateway_url)
@@ -874,7 +866,6 @@ class TeamAssistantStack(cdk.Stack):
             event_expiry_duration=self.config.event_expiry_days,
             memory_strategies=strategies,
         )
-        memory.apply_removal_policy(cdk.RemovalPolicy.DESTROY)
         cdk.CfnOutput(self, "MemoryId", value=memory.attr_memory_id)
         return memory
 
@@ -914,7 +905,6 @@ class TeamAssistantStack(cdk.Stack):
                 )
             ),
         )
-        provider.apply_removal_policy(cdk.RemovalPolicy.DESTROY)
         self.github_secret = secret
         # The GitHub OAuth App must list this URL as a redirect URI (docs/runbook.md).
         cdk.CfnOutput(self, "GithubCallbackUrl", value=provider.attr_callback_url)
@@ -1071,7 +1061,6 @@ class TeamAssistantStack(cdk.Stack):
             f"https://cognito-idp.{region}.amazonaws.com/{pool.user_pool_id}"
             "/.well-known/openid-configuration"
         )
-        cdk.CfnOutput(self, "DiscoveryUrl", value=self.discovery_url)
         cdk.CfnOutput(self, "Audience", value=names.audience)
         cdk.CfnOutput(
             self,
@@ -1089,15 +1078,10 @@ def _context(app: cdk.App, key: str) -> str:
     return str(value)
 
 
-def build_app(app: cdk.App, *, require_env: bool = False) -> cdk.App:
-    """Add the stack to ``app``. Context: env (default dev unless required), account, region."""
-    env_name = app.node.try_get_context("env")
-    if not env_name:
-        if require_env:
-            raise ValueError("missing required context: env (pass with -c env=<name>)")
-        env_name = DEFAULT_ENV
+def build_app(app: cdk.App) -> cdk.App:
+    """Add the stack to ``app``. Context: env, account, region, login_suffix, github_client_id."""
     n = names(
-        str(env_name),
+        _context(app, "env"),
         _context(app, "account"),
         _context(app, "region"),
         _context(app, "login_suffix"),
@@ -1106,8 +1090,7 @@ def build_app(app: cdk.App, *, require_env: bool = False) -> cdk.App:
         app,
         n.stack,
         names=n,
-        # make deploy requires it (scripts/ops.sh); synth and tests may use a placeholder.
-        github_client_id=str(app.node.try_get_context("github_client_id") or "placeholder"),
+        github_client_id=_context(app, "github_client_id"),
         env=cdk.Environment(account=n.account, region=n.region),
         # This project's own CDK bootstrap, not the account's default one (docs/adr/0001).
         synthesizer=cdk.DefaultStackSynthesizer(qualifier=CDK_QUALIFIER),

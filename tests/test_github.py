@@ -58,7 +58,6 @@ def fake_token(monkeypatch):
         return wrap
 
     monkeypatch.setattr(github, "requires_access_token", decorator)
-    monkeypatch.setenv("GITHUB_PROVIDER", "team-assistant-dev-github")
     return seen
 
 

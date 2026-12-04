@@ -135,15 +135,13 @@ RUNNER_VARS = CONFIG_ORIGINS TA_USER TA_MOCK \
 	$(filter-out AWS_PROFILE AWS_DEFAULT_PROFILE AWS_REGION AWS_DEFAULT_REGION,$(filter AWS_%,$(.VARIABLES)))
 # The build context is docker/ only: the image holds tools, not the project.
 RUNNER_BUILD = docker build $(if $(FORCE),--pull --no-cache) -f docker/runner.Dockerfile -t $(RUNNER_IMAGE) docker
-# Volumes over infra/ are mounted only once infra/ exists. MOUNT_POINTS are created on the
-# host before the container starts: a missing mount point is created by Docker as a root-owned
-# directory in the working tree.
-INFRA_VOLUMES = $(if $(wildcard infra),-v $(RUNNER_VOLUME)-infra-venv:/work/infra/.venv \
-	-v $(RUNNER_VOLUME)-node-modules:/work/infra/node_modules)
+# MOUNT_POINTS are created on the host before the container starts: a missing mount point is
+# created by Docker as a root-owned directory in the working tree.
+INFRA_VOLUMES = -v $(RUNNER_VOLUME)-infra-venv:/work/infra/.venv \
+	-v $(RUNNER_VOLUME)-node-modules:/work/infra/node_modules
 # The page (web/) has its own npm dependencies, in a volume of their own.
-WEB_VOLUMES = $(if $(wildcard web/package.json),-v $(RUNNER_VOLUME)-web-node-modules:/work/web/node_modules)
-MOUNT_POINTS = .venv $(if $(wildcard infra),infra/.venv infra/node_modules) \
-	$(if $(wildcard web/package.json),web/node_modules)
+WEB_VOLUMES = -v $(RUNNER_VOLUME)-web-node-modules:/work/web/node_modules
+MOUNT_POINTS = .venv infra/.venv infra/node_modules web/node_modules
 # Build the image if this tag is missing, then run as the operator's uid with the repository
 # at /work, the dependency volumes over it, ~/.aws (SSO cache) and the Docker socket.
 DOCKER_RUN = mkdir -p "$$HOME/.aws" $(MOUNT_POINTS) && \

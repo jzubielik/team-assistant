@@ -7,7 +7,6 @@ import aws_cdk as cdk
 from team_assistant_infra.stack import build_app
 
 try:
-    # The CLI must name the environment; tests call build_app() without it and get "dev".
-    build_app(cdk.App(), require_env=True).synth()
+    build_app(cdk.App()).synth()
 except ValueError as error:
     sys.exit(f"error: {error}")

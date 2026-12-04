@@ -149,9 +149,13 @@ def test_the_return_url_follows_the_client_and_never_the_request():
 
 @pytest.mark.parametrize(
     ("client", "web_url"),
-    [("web", None), ("web", ""), ("https://evil.example", None), ("CLI", None), (["cli"], None)],
+    [
+        ("https://evil.example", "https://d111.cloudfront.net"),
+        ("CLI", "https://d111.cloudfront.net"),
+        (["cli"], "https://d111.cloudfront.net"),
+    ],
 )
-def test_an_unknown_client_or_a_missing_web_address_is_refused(client, web_url):
+def test_an_unknown_client_is_refused(client, web_url):
     from team_assistant.config import return_url
 
     with pytest.raises(ValueError, match="unknown client"):

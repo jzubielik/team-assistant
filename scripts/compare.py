@@ -99,9 +99,6 @@ def render(a: dict, a_verdicts: dict, b: dict, b_verdicts: dict) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
-    if len(args) != 2:
-        print("usage: compare.py <a.json> <b.json>", file=sys.stderr)
-        return 2
     try:
         (a, a_verdicts), (b, b_verdicts) = (load(Path(path)) for path in args)
         table = render(a, a_verdicts, b, b_verdicts)

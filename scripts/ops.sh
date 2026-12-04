@@ -26,15 +26,9 @@ cmd_setup() {
 	fi
 	echo "    tools: $(uv --version), $awsv, node $(node --version)"
 	(cd "$ROOT" && uv sync --locked)
-	if [[ -f "$INFRA/uv.lock" ]]; then
-		(cd "$INFRA" && uv sync --locked)
-	fi
-	if [[ -f "$INFRA/package-lock.json" ]]; then
-		(cd "$INFRA" && npm ci --no-audit --no-fund)
-	fi
-	if [[ -f "$ROOT/web/package-lock.json" ]]; then
-		(cd "$ROOT/web" && npm ci --no-audit --no-fund)
-	fi
+	(cd "$INFRA" && uv sync --locked)
+	(cd "$INFRA" && npm ci --no-audit --no-fund)
+	(cd "$ROOT/web" && npm ci --no-audit --no-fund)
 	echo "setup: done"
 }
 
@@ -42,14 +36,9 @@ cmd_setup() {
 cmd_check() {
 	banner_offline "check: ruff, actionlint, zizmor, hadolint, shellcheck, pytest (not integration), web"
 	local c commands=("uv run ruff check" "uv run ruff format --check" "NATIVE=1 scripts/scan.sh lint"
-		"uv run pytest -m 'not integration'")
-	if [[ -f "$INFRA/pyproject.toml" ]]; then
-		commands+=("cd infra && uv run pytest")
-	fi
-	# The page: types, unit tests and a production build.
-	if [[ -f "$ROOT/web/package.json" ]]; then
-		commands+=("cd web && npm run --silent check")
-	fi
+		"uv run pytest -m 'not integration'" "cd infra && uv run pytest"
+		# The page: types, unit tests and a production build.
+		"cd web && npm run --silent check")
 	for c in "${commands[@]}"; do
 		echo "+ $c"
 		(cd "$ROOT" && eval "$c")
@@ -61,7 +50,6 @@ cmd_check() {
 # the template is for reading, deploy always passes the real one.
 cmd_synth() {
 	ENV=${ENV:-dev}
-	[[ -n "$REGION" ]] || die "REGION is required: make synth REGION=<region>, or set it in local.mk"
 	banner_offline "synth: synthesize TeamAssistant-$ENV for region $REGION"
 	[[ -n "$ACCOUNT" ]] || echo "    ACCOUNT not set: using the placeholder 123456789012"
 	(cd "$INFRA" && npx --no-install cdk synth --no-lookups --no-notices -q \
@@ -473,7 +461,6 @@ stack_output() { # key
 # prompt of scripts/user.py.
 cmd_user() {
 	need_aws
-	[[ -n "${TA_USER:-}" ]] || die "USER is required: make user ENV=$ENV USER=<name>"
 	banner "user: create '$TA_USER' in the user pool of $STACK (or reset the password)"
 	local pool
 	pool=$(stack_output UserPoolId)
@@ -503,7 +490,6 @@ cmd_github() {
 # the login must be on the same machine. scripts/auth.py needs only Python's standard library.
 cmd_login() {
 	need_aws
-	[[ -n "${TA_USER:-}" ]] || die "USER is required: make login ENV=$ENV USER=<name>"
 	banner "login: sign '$TA_USER' in to $STACK in the browser"
 	local domain client audience
 	domain=$(stack_output LoginDomain)
@@ -526,15 +512,12 @@ chat_() { # extra arguments for scripts/chat.py
 
 cmd_chat() {
 	need_aws
-	[[ -n "${TA_USER:-}" ]] || die "USER is required: make chat ENV=$ENV USER=<name>"
 	banner "chat: talk to the agent of $STACK as '$TA_USER'"
 	chat_ ${TA_SESSION:+--session "$TA_SESSION"}
 }
 
 cmd_ask() {
 	need_aws
-	[[ -n "${TA_USER:-}" ]] || die "USER is required: make ask ENV=$ENV USER=<name> PROMPT='...'"
-	[[ -n "${TA_PROMPT:-}" ]] || die "PROMPT is required: make ask ENV=$ENV USER=$TA_USER PROMPT='...'"
 	chat_ ${TA_SESSION:+--session "$TA_SESSION"} --prompt "$TA_PROMPT"
 }
 
@@ -611,8 +594,6 @@ cmd_seed() {
 # down the answers, the tool calls and the checks.
 cmd_eval() {
 	need_aws
-	[[ -n "${TA_USER:-}" && -n "${TA_LABEL:-}" ]] ||
-		die "USER and LABEL are required: make eval ENV=$ENV USER=<name> LABEL=<name>"
 	local out gateway memory domain client
 	out="measurements/$(date +%F-%H%M)-$ENV-$TA_LABEL.json"
 	banner "eval: the cases of scripts/evals.toml as '$TA_USER' on $STACK (model calls)"
@@ -629,8 +610,6 @@ cmd_eval() {
 
 # Two results of make eval, case by case.
 cmd_compare() {
-	[[ -n "${TA_A:-}" && -n "${TA_B:-}" ]] ||
-		die "A and B are required: make compare A=<result> B=<result>"
 	py scripts/compare.py "$TA_A" "$TA_B"
 }
 

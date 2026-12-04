@@ -46,7 +46,6 @@ import auth  # noqa: E402
 # The agent's tool waits this long for the token
 # (bedrock-agentcore 1.26.0, services/identity.py, DEFAULT_POLLING_TIMEOUT_SECONDS).
 CONSENT_TIMEOUT = 600
-DEFAULT_RETURN_URL = "http://localhost:8977/github/callback"
 MIN_SESSION_ID_LEN = 33
 MAX_SESSION_ID_LEN = 100
 SESSION_HEADER = "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id"
@@ -74,8 +73,6 @@ def invoke_url(gateway_url: str, target: str, operation: str = "invocations") ->
     """The agent's address behind the gateway. Only the origin of ``gateway_url`` is used: the
     address a gateway reports may end in a path of its own."""
     parts = urllib.parse.urlsplit(gateway_url)
-    if parts.scheme != "https" or not parts.netloc:
-        raise ChatError("the gateway address must be an https URL (stack output GatewayUrl)")
     return f"https://{parts.netloc}/{urllib.parse.quote(target, safe='')}/{operation}"
 
 
@@ -165,9 +162,7 @@ def session_from_return(path: str, expected_state: str) -> str:
 def consent_listener(return_url: str) -> http.server.HTTPServer:
     """Bound before the consent address is printed, so a quick return is not missed."""
     parts = urllib.parse.urlsplit(return_url)
-    return http.server.HTTPServer(
-        ("127.0.0.1", parts.port or 80), http.server.BaseHTTPRequestHandler
-    )
+    return http.server.HTTPServer(("127.0.0.1", parts.port), http.server.BaseHTTPRequestHandler)
 
 
 def wait_for_return(server, return_url: str, state: str, timeout: float = CONSENT_TIMEOUT) -> str:
@@ -247,14 +242,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--user", required=True)
     parser.add_argument("--session", default="")
     parser.add_argument("--prompt", default="")
-    parser.add_argument("--return-url", default=DEFAULT_RETURN_URL)
+    parser.add_argument("--return-url", required=True)
     args = parser.parse_args(argv)
     endpoints = auth.Endpoints(args.login_domain, args.client_id)
-    try:
-        url = invoke_url(args.gateway_url, args.gateway_target)
-    except ChatError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 1
+    url = invoke_url(args.gateway_url, args.gateway_target)
 
     def on_auth_url(consent_url: str, state: str) -> None:
         """Listen first, print the address, then forward the consent from a thread."""

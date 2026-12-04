@@ -11,7 +11,6 @@ RULES = [
     for line in (ROOT / ".dockerignore").read_text().splitlines()
     if line.strip() and not line.startswith("#")
 ]
-CONTEXT = {"account": "123456789012", "region": "eu-west-1", "login_suffix": "0a1b2c3d"}
 DOCKERFILE = (ROOT / "docker" / "agent.Dockerfile").read_text()
 
 
@@ -65,9 +64,13 @@ def test_the_staged_build_context_holds_the_dockerfile_and_nothing_private():
     import aws_cdk as cdk
     from team_assistant_infra.stack import build_app
 
+    from conftest import CONTEXT
+
     app = build_app(cdk.App(context=CONTEXT))
     assembly = app.synth()
-    manifest = json.loads((Path(assembly.directory) / "TeamAssistant-dev.assets.json").read_text())
+    manifest = json.loads(
+        (Path(assembly.directory) / "TeamAssistant-unittest.assets.json").read_text()
+    )
     (image,) = manifest["dockerImages"].values()
     staged = Path(assembly.directory) / image["source"]["directory"]
     files = {str(p.relative_to(staged)) for p in staged.rglob("*") if p.is_file()}

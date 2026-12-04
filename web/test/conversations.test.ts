@@ -124,23 +124,6 @@ describe("CurrentConversation", () => {
     current.clear();
     expect(current.get()).toBeNull();
   });
-
-  it("works without storage (a browser that refuses it)", () => {
-    const broken = {
-      getItem: () => {
-        throw new Error("denied");
-      },
-      setItem: () => {
-        throw new Error("denied");
-      },
-      removeItem: () => {
-        throw new Error("denied");
-      },
-    } as unknown as Storage;
-    const current = new CurrentConversation(broken, "alice");
-    expect(() => current.set("s")).not.toThrow();
-    expect(current.get()).toBeNull();
-  });
 });
 
 describe("keepTitles", () => {

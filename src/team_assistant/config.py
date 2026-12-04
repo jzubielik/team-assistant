@@ -38,13 +38,13 @@ WEB_LOCAL_RETURN_URL = "http://localhost:5173/callback.html"
 CLIENTS = ("cli", "web", "web-local")
 
 
-def return_url(client: object, web_url: str | None) -> str:
+def return_url(client: object, web_url: str) -> str:
     """The GitHub return URL for the request's client; ValueError for an unknown one."""
     if client is None or client == "cli":
         return GITHUB_RETURN_URL
     if client == "web-local":
         return WEB_LOCAL_RETURN_URL
-    if client == "web" and web_url:
+    if client == "web":
         return f"{web_url.rstrip('/')}/callback.html"
     raise ValueError(f"unknown client; expected one of {', '.join(CLIENTS)}")
 
