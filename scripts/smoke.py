@@ -498,7 +498,9 @@ def check_new_session(ask: Ask, records_of: RecordsOf, wait: Wait, user: str, wo
     if wait(lambda: with_word(records_of(user, "preferences"), word)) is None:
         return False, f"no record with the word after {WAIT_S} s in {user}'s preferences namespace"
     answer = ask(user, new_session_id(), SIGNATURE_QUESTION)
-    return word in answer.lower(), "a new session follows the preference stated in an earlier one"
+    if word not in answer.lower():
+        return False, f"a new session's answer lacks the word {word}; it was: {shown(answer)}"
+    return True, "a new session follows the preference stated in an earlier one"
 
 
 def check_isolation(ask: Ask, records_of: RecordsOf, user_a: str, user_b: str, word: str) -> Check:
