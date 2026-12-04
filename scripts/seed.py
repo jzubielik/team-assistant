@@ -4,13 +4,9 @@
         --gateway-target <name> --memory-id <id> --login-domain <url> --client-id <id> \
         --env <env> --user <user> --out <file>
 
-Runs every conversation of scripts/seed.toml as the logged-in user, each in a new session
-that is stopped afterwards. AgentCore Memory extracts the long-term records by itself, some
-time after the messages, and may join or split what was said; so the script waits until the
-number of the user's fact and summary records has stopped changing. Then it writes one JSON
-file: the conversations as they were sent, and the user's fact, preference and summary
-records with every field the service returns, oldest first. The file is data to evaluate,
-not a report. The user's id is replaced by ``{actorId}`` in it.
+AgentCore Memory extracts the long-term records some time after the messages, so the script
+waits until the number of the user's fact and summary records has stopped changing. The
+user's id is replaced by ``{actorId}`` in the file.
 """
 
 from __future__ import annotations
@@ -32,11 +28,7 @@ import memory  # noqa: E402
 from team_assistant.config import NAMESPACES  # noqa: E402
 
 DEFAULT_PATH = Path(__file__).resolve().parent / "seed.toml"
-# The strategies whose records are written down.
 STRATEGIES = ("facts", "preferences", "summaries")
-# The wait for Memory: the count of fact and summary records is read every INTERVAL_S
-# seconds and the wait ends once it has not changed for QUIET_S seconds, or after LIMIT_S
-# seconds.
 INTERVAL_S, QUIET_S, LIMIT_S = 15, 120, 900
 
 
@@ -69,10 +61,7 @@ def seed(
     new_session: Callable[[], str] = chat.new_session_id,
     out=None,
 ) -> None:
-    """Run every conversation in a session of its own and stop that session.
-
-    ``say(session, message)`` sends one message and reads the whole answer.
-    """
+    """Run every conversation in a session of its own and stop that session."""
     out = out or sys.stdout
     for number, messages in enumerate(conversations, 1):
         session = new_session()
@@ -91,10 +80,7 @@ def wait_until_stable(
     sleep: Callable[[float], None] = time.sleep,
 ) -> tuple[int, bool]:
     """Poll ``count`` until it has not changed for ``quiet_s`` seconds.
-
-    Returns the last count and whether it became stable; False means ``limit_s`` ran out
-    while the count was still changing.
-    """
+    Returns the last count and whether it became stable before ``limit_s`` ran out."""
     started = changed = clock()
     last = count()
     while True:

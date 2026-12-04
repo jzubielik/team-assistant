@@ -96,7 +96,6 @@ describe("sign-in round trip", () => {
     expect(form.get("client_id")).toBe("client-1");
     expect(form.get("redirect_uri")).toBe(REDIRECT);
     expect(await sha256url(form.get("code_verifier")!)).toBe(url.searchParams.get("code_challenge"));
-    // The pending login is used once.
     await expect(
       completeSignIn(cfg, store, new URL(`${REDIRECT}?code=c-1&state=${state}`), REDIRECT),
     ).rejects.toThrow(/No sign-in was started/);

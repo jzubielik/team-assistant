@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Scan the staged changes for secrets and identifiers: gitleaks (.gitleaks.toml) and trufflehog;
-# lint staged workflows (actionlint, zizmor) and Dockerfiles (hadolint). Installed by make hooks.
+# Installed by make hooks.
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 status=0

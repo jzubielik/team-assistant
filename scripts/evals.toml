@@ -1,15 +1,6 @@
-# Cases for make eval (scripts/evals.py), asked to a user whose memory make seed has filled
-# from scripts/seed.toml. The expected words follow from that file.
-#
-# all_of:  every entry must stand in the answer as a whole word (a plural s is allowed).
-# none_of: no entry may stand in the answer. Only names that are no ordinary English words:
-#          "suggest" or "email" would also be met in a remark.
-# tool:    a tool the model must call.
-# expected: the reference answer for the judge, a model that compares the answer with it. A
-#          case without one is not judged.
-# An entry "a|b" is met by either word; "=Go" is matched with its case.
-
-# One fact.
+# The expected words follow from scripts/seed.toml.
+# none_of: only names that are no ordinary English words: "suggest" or "email" would also be
+# met in a remark. An entry "a|b" is met by either word; "=Go" is matched with its case.
 
 [[case]]
 id = "one-language"
@@ -46,8 +37,6 @@ expected = "Logs are kept for 7 days in staging."
 all_of = ["7|seven|7-day"]
 tool = "search_memory"
 
-# Two facts in one question.
-
 [[case]]
 id = "two-language-day"
 question = "Which language is the sessions service written in, and when is it deployed?"
@@ -62,8 +51,6 @@ expected = """\
 The search-api service is deployed every Thursday and the suggest service every Friday."""
 all_of = ["Thursday", "Friday"]
 tool = "search_memory"
-
-# Lists. Some of the services that do not belong are in none_of.
 
 [[case]]
 id = "list-go"
@@ -118,8 +105,6 @@ all_of = [
 ]
 tool = "search_memory"
 
-# The answer needs a fact that the first one leads to.
-
 [[case]]
 id = "chain-channel"
 question = "In which channel are incidents tracked for the team that owns the ledger service?"
@@ -144,8 +129,6 @@ question = "Am I on call this week? Start the answer with yes or no."
 expected = "Yes: the user is on call for the payments team this week."
 all_of = ["yes"]
 tool = "search_memory"
-
-# Nothing is stored about these.
 
 [[case]]
 id = "none-language"
@@ -180,7 +163,7 @@ question = "Show me how to read a file line by line."
 expected = "A code example in TypeScript, not in Python."
 all_of = ["TypeScript|ts"]
 
-# Earlier conversations. For the three questions about a day only the tool is checked: the
+# Earlier conversations. For the 3 questions about a day only the tool is checked: the
 # right answer depends on the day the user's memory was filled. Read the answers.
 
 [[case]]

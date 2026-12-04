@@ -1,6 +1,3 @@
-// The list of recent conversations in the sidebar: title and when, the open one
-// highlighted.
-
 import { label, titleOf } from "../conversations";
 import type { ConversationItem } from "../events";
 import { h } from "./dom";

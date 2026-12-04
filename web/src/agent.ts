@@ -1,7 +1,3 @@
-// Calls to the agent through the gateway, as scripts/chat.py makes them: the user's token, the
-// runtime session id header, a JSON body, and the answer as server-sent events. Every failure
-// becomes one error event, so the page has one way to show it.
-
 import type { Config } from "./config";
 import type { AgentEvent } from "./events";
 import { readEvents } from "./sse";
@@ -29,7 +25,7 @@ function request(token: string, sessionId: string, body: object): RequestInit {
   };
 }
 
-// A new conversation: "session-" and a UUID, 44 characters (the Runtime takes 33 or more, Memory 100 at most).
+// "session-" and a UUID: 44 characters (the Runtime takes 33 or more, Memory 100 at most).
 export function newSessionId(): string {
   return `session-${crypto.randomUUID()}`;
 }
@@ -68,7 +64,6 @@ export async function* invoke(
   try {
     yield* readEvents(response.body);
   } catch {
-    // The connection broke while the answer streamed (network, a reset by the gateway).
     yield { type: "error", message: "the connection to the agent broke off" };
   }
 }

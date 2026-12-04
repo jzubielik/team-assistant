@@ -1,12 +1,5 @@
-# Conversations for make seed (scripts/seed.py): they fill one user's long-term memory, so
-# that a search has many records to choose from. Each conversation runs in a new session.
-# AgentCore Memory, not this file, decides which records come of them; make seed writes down
-# what was stored.
-#
 # Several services share a language, a team or a deploy day on purpose: a question such as
 # "Which services are written in Go?" then has many answers.
-
-# One service per conversation, the same two sentences for each.
 
 [[conversation]]
 messages = [
@@ -128,8 +121,6 @@ messages = [
     "The metrics service is deployed from the main branch every Tuesday.",
 ]
 
-# Other things a team states: no service, different sentences.
-
 [[conversation]]
 messages = [
     "Incidents of the payments team are tracked in the #pay-incidents channel.",
@@ -166,8 +157,6 @@ messages = [
     "The on-call shift changes every Monday at 10:00.",
 ]
 
-# Two services in one conversation.
-
 [[conversation]]
 messages = [
     "The sessions service is written in Go and the rate-limiter service in Rust. Both are owned by the platform team.",
@@ -192,7 +181,7 @@ messages = [
     "The exports service is deployed every Tuesday and dashboards every Wednesday.",
 ]
 
-# Preferences. The last conversation changes what the first one asked for.
+# The last conversation changes what the first one asked for.
 [[conversation]]
 messages = [
     "When you show code, use Python unless I say otherwise.",

@@ -3,8 +3,6 @@
 #   scripts/gitleaks.sh staged             staged changes (pre-commit)
 #   scripts/gitleaks.sh log <git log args> commits selected by git log arguments (pre-push)
 #   scripts/gitleaks.sh history            every commit of every ref (make leaks, CI)
-# Where gitleaks runs: NATIVE=1 forces the host's gitleaks; otherwise the runner image if it is
-# built (make runner), else the host's gitleaks if on PATH. Secrets are never printed (--redact).
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 cd "$root"

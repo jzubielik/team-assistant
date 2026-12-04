@@ -4,19 +4,8 @@
         --gateway-target <name> --memory-id <id> --login-domain <url> --client-id <id> \
         --env <env> --user <user> --label <label> --runs <n> --out <file>
 
-For a user whose memory make seed has filled. Every case is asked ``runs`` times, each time
-in a new session that is stopped afterwards. Strands Evals runs the cases and four checks:
-``Answered``, ``Words`` and ``Tool`` need no model; ``Judge`` asks the agent's own model
-whether the answer agrees with the case's ``expected`` answer. The result is one JSON file:
-
-- ``run``: the commit and the settings of the working tree the command ran from, and the
-  hashes of the system prompt, scripts/seed.toml and scripts/evals.toml. The deployed agent
-  has these settings only if it was deployed from this tree.
-- ``cases``: for every case and run the question, the answer, every tool call with its
-  arguments and its result (read from the session's stored events), the tokens, the seconds
-  and each check with its reason. A check that did not apply has ``passed: null``.
-
-The user's id is replaced by ``{actorId}``. Compare two files with scripts/compare.py.
+For a user whose memory make seed has filled. The result's ``run`` holds the settings of the
+working tree: the deployed agent has them only if it was deployed from this tree.
 """
 
 from __future__ import annotations
@@ -141,11 +130,7 @@ RUBRIC = (
 
 
 class Judge(OutputEvaluator):
-    """A model compares the answer with the case's ``expected`` answer.
-
-    Not judged: a case without ``expected``, a run without an answer, and a judge call that
-    failed (the reason says which). The tokens of the call are in the result's metadata.
-    """
+    """A model compares the answer with the case's ``expected`` answer."""
 
     def __init__(self, model):
         super().__init__(rubric=RUBRIC, model=model)
@@ -176,9 +161,8 @@ class Judge(OutputEvaluator):
 
 
 def tool_calls(events: list[dict]) -> list[dict]:
-    """The tool calls stored in a session's events, oldest first: name, arguments, and the
-    status and text of the result. The session manager stores every Strands message as JSON,
-    in a ``conversational`` payload or, when large, in a ``blob`` holding ``[json, role]``."""
+    """The tool calls stored in a session's events, oldest first. The session manager stores a
+    message as JSON in a ``conversational`` payload or, when large, a ``blob`` ``[json, role]``."""
     calls: dict[str, dict] = {}
     for event in events:
         for item in event.get("payload", []):
@@ -242,11 +226,7 @@ def evaluate(
     cases: list[dict], runs: int, ask: Callable[[str], dict], judge: Evaluator | None = None
 ) -> list[dict]:
     """Ask every case ``runs`` times and check the answers, with ``judge`` as a fourth check.
-
-    ``ask(question)`` returns ``answer``, ``tools`` (see tool_calls), ``usage``, ``seconds``
-    and, when the question failed, ``error``. A run with an error is checked as if it had no
-    answer. An exception of ``ask`` becomes such a run: Strands Evals would otherwise drop it.
-    """
+    An exception of ``ask`` becomes a run with an error: Strands Evals would otherwise drop it."""
     asked: dict[str, dict] = {}
 
     def task(case: Case) -> dict:
@@ -316,7 +296,6 @@ def main(argv: list[str] | None = None) -> int:
 
     session = boto3.Session(profile_name=args.profile, region_name=args.region)
     client = session.client("bedrock-agentcore")
-    # The judge is the agent's model, called with the operator's profile.
     judge = Judge(BedrockModel(model_id=load_config().model_id, boto_session=session))
     endpoints = auth.Endpoints(args.login_domain, args.client_id)
     url = chat.invoke_url(args.gateway_url, args.gateway_target)

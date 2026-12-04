@@ -1,15 +1,12 @@
 # shellcheck shell=bash
-# Shared helpers for scripts/ops.sh (sourced, not executed).
-# Inputs come from the Makefile as environment variables. The Makefile takes them from its
-# command line or local.mk only, and CONFIG_ORIGINS says which:
-#   ENV PROFILE REGION ACCOUNT CONFIG_ORIGINS
-# PROFILE and REGION have no default.
+# Shared helpers for scripts/ops.sh (sourced). Inputs, set by the Makefile as environment
+# variables: ENV PROFILE REGION ACCOUNT CONFIG_ORIGINS.
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck disable=SC2034 # used by scripts/ops.sh
 INFRA="$ROOT/infra"
 ENV=${ENV:-} PROFILE=${PROFILE:-} REGION=${REGION:-} ACCOUNT=${ACCOUNT:-}
-# Set by need_aws (names from scripts/names.py, identity from sts); used by scripts/ops.sh.
+# Set by need_aws; used by scripts/ops.sh.
 # shellcheck disable=SC2034
 STACK="" BOUNDARY_STACK="" RUNTIME="" MEMORY="" GITHUB_PROVIDER="" GITHUB_SECRET="" EXCHANGE_SECRET="" GITHUB_RETURN_URL="" GATEWAY_TARGET="" MEMORY_TARGET="" QUALIFIER="" TOOLKIT_STACK="" POLICIES_STACK="" EXECUTION_POLICIES=""
 # shellcheck disable=SC2034
@@ -26,12 +23,10 @@ die() {
 	exit 1
 }
 
-# First line of every command that makes no AWS call.
 banner_offline() { # title
 	echo "==> $1 (offline: no AWS call)"
 }
 
-# Python from the root project (scripts/ helpers).
 py() {
 	(cd "$ROOT" && uv run --quiet python "$@")
 }
@@ -48,16 +43,14 @@ mask() {
 	printf '%s\n' "$text"
 }
 
-# First lines of every command that calls AWS.
 banner() { # title
 	echo "==> $1"
 	echo "    env=$ENV region=$REGION profile=$PROFILE"
 	[[ -z "${CONFIG_ORIGINS:-}" ]] || echo "    settings from: $CONFIG_ORIGINS"
 }
 
-# Every AWS command starts here: the settings, the names, then the account check. The profile
-# must point at the account recorded for this environment (ACCOUNT_<env> in local.mk); nothing
-# is created, changed or deleted in any other account.
+# The profile must point at the account recorded for this environment (ACCOUNT_<env> in
+# local.mk); nothing is created, changed or deleted in any other account.
 need_aws() {
 	[[ -n "$ENV" ]] || die "ENV is required, e.g. make <target> ENV=dev"
 	[[ -n "$PROFILE" ]] || die "PROFILE is required: make <target> PROFILE=<admin-profile>, or set it in local.mk (local.mk.example)"

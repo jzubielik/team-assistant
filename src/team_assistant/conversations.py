@@ -1,14 +1,5 @@
-"""The user's conversations and the history of one, for the web page.
-
-Always for the actor the caller passes, which app.py takes from the verified token, never from
-the request. A conversation is a Memory session of that actor: ``ListSessions`` lists them,
-and its title is an event of its own (titles.py) found by its metadata. A history is the
-session's events as the Strands session manager stored them (``bedrock_agentcore`` 1.26.0,
-``bedrock_converter.py``): each message is the JSON of a ``SessionMessage``, in a
-``conversational`` payload, or in a ``blob`` holding ``[json, role]`` when it has 100,000
-characters or more. Only user and assistant text goes to the page: tool calls and tool
-results have no text block and are left out.
-"""
+"""The user's conversations and the history of one, for the web page. A stored message is the
+JSON of a ``SessionMessage`` in a ``conversational`` payload or in a ``blob`` ``[json, role]``."""
 
 from __future__ import annotations
 
@@ -58,10 +49,8 @@ def _iso(moment) -> str:
 
 
 def title_of(client, memory_id: str, actor: str, session_id: str) -> str | None:
-    """The stored title of a session, or None. The metadata filter applies page by page, so a
-    page can come back empty while a later one holds the title: every page is read, as the
-    SDK's own list_events does (bedrock_agentcore 1.26.0, memory/client.py). Should a session
-    hold more than one title event, the oldest wins, so a title once shown does not change."""
+    """The stored title of a session, or None; of several the oldest. The metadata filter
+    applies page by page, so an empty page can precede the title: every page is read."""
     try:
         pages = _pages(
             client.list_events,

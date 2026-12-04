@@ -117,7 +117,6 @@ def test_a_run_with_an_error_or_an_exception_fails_and_the_other_runs_are_kept()
         return {"answer": "It is G", "tools": tools, "usage": {}, "seconds": 1.0, "error": "x"}
 
     stopped, raised = evals.evaluate(CASES, 1, ask)
-    # The partial answer is kept, but the run is checked as one without an answer.
     assert stopped["answer"] == "It is G" and stopped["error"] == "x"
     assert not stopped["checks"]["Answered"]["passed"] and not stopped["checks"]["Words"]["passed"]
     assert raised["error"] == "RuntimeError: credentials expired" and raised["tools"] == []
@@ -125,8 +124,7 @@ def test_a_run_with_an_error_or_an_exception_fails_and_the_other_runs_are_kept()
 
 
 def judged(monkeypatch, fails=False):
-    """A Judge whose model call is replaced. The stand-in passes an answer that is not about
-    Java, uses 7 + 3 tokens, and keeps the prompts it got in ``judge.prompts``."""
+    """A Judge whose model call is replaced: it passes an answer that is not about Java."""
     judge = evals.Judge(model="some-model")
     judge.prompts = []
 
@@ -162,11 +160,9 @@ def test_the_judge_compares_the_answer_with_the_expected_one_and_notes_its_token
         "reason": "compared",
         "tokens": {"input": 7, "output": 3},
     }
-    # The judge got the question, the answer, the expected answer and the rubric.
     (prompt,) = judge.prompts
     for part in ("Which language?", "It is Go.", "It is written in Go.", evals.RUBRIC):
         assert part in prompt
-    # A case without an expected answer is not judged.
     assert free["checks"]["Judge"] == {"passed": None, "reason": "no expected answer"}
     wrong, _ = evals.evaluate(CASES, 1, answers("It is Java."), judged(monkeypatch))
     assert wrong["checks"]["Judge"]["passed"] is False
@@ -182,7 +178,6 @@ def test_a_run_without_an_answer_and_a_failed_judge_are_not_judged(monkeypatch):
         "passed": None,
         "reason": "the judge failed (RuntimeError)",
     }
-    # The other checks of that run are kept.
     assert failed["checks"]["Words"]["passed"] and failed["checks"]["Answered"]["passed"]
 
 

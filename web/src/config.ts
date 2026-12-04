@@ -1,12 +1,11 @@
-// The page's settings: /config.json, written from the stack outputs by make web (development)
-// and make deploy (hosting), so one build serves every environment. In mock mode the mock
-// agent of the development server serves it and only env is needed.
+// /config.json, written from the stack outputs by make web (development) and make deploy
+// (hosting), so one build serves every environment.
 
 export interface Config {
-  gatewayUrl: string; // stack output GatewayUrl; the page calls <origin>/agent/invocations
-  loginDomain: string; // stack output LoginDomain, https://<prefix>.auth.<region>.amazoncognito.com
-  clientId: string; // stack output UserPoolClientId (the one public client)
-  audience: string; // stack output Audience: the resource the token is bound to
+  gatewayUrl: string;
+  loginDomain: string;
+  clientId: string;
+  audience: string;
   env: string;
   mock: boolean;
 }

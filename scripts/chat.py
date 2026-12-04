@@ -3,25 +3,11 @@
     python scripts/chat.py --gateway-url <url> --gateway-target <name> --login-domain <url> \
         --client-id <id> --env <env> --user <name> [--session <id>] [--prompt <text>]
 
-Without --prompt it is an interactive loop; with it, one question and one answer. Each request
-carries the user's access token (scripts/auth.py; run make login first) and a session id. The
-agent keeps one conversation history per user and session id, so the same --session continues
-an earlier conversation.
-
-Requests go to the environment's AgentCore Gateway (stack output GatewayUrl), which checks the
-token and relays the request to the Runtime: <gateway>/<target>/invocations (docs/adr/0004).
-Headers and the session id limit: AgentCore developer guide,
-"Authenticate and authorize with Inbound Auth and Outbound Auth" (invoke with a bearer token),
-and botocore 1.44.2: InvokeAgentRuntime takes a runtimeSessionId of 33 to 256 characters, and
-Memory, where the agent uses the same id, a sessionId of at most 100.
-Standard library only.
-
-GitHub consent: when the agent streams an ``auth_url`` event, this client listens on
---return-url (127.0.0.1 only) before printing the address. After the user's consent in GitHub
-the browser returns there with the consent session; the client checks the state the agent sent
-and forwards the session to the agent in a separate request with the same user's token
-(``{"consent": {"session_uri": ...}}``), in a new runtime session because the first request is
-still waiting for the token. The agent completes the binding with its own role.
+Without --prompt it is an interactive loop; the same --session continues a conversation.
+Requests go to <gateway>/<target>/invocations (docs/adr/0004). InvokeAgentRuntime takes a
+runtimeSessionId of 33 to 256 characters, and Memory, where the agent uses the same id, a
+sessionId of at most 100. A GitHub consent is forwarded in a new runtime session because the
+first request is still waiting for the token. Standard library only.
 """
 
 from __future__ import annotations
@@ -56,7 +42,6 @@ class ChatError(Exception):
 
 
 def new_session_id() -> str:
-    """A fresh conversation: a UUID (36 characters) with a readable prefix."""
     return f"session-{uuid.uuid4()}"
 
 
@@ -100,28 +85,21 @@ def _error_text(error: urllib.error.HTTPError) -> str:
 
 
 def runtime_url(region: str, runtime_arn: str) -> str:
-    """The Runtime's own address, not through the gateway. The smoke test uses it to check
-    that a direct call is refused."""
+    """The Runtime's own address, not through the gateway."""
     arn = urllib.parse.quote(runtime_arn, safe="")
     host = f"bedrock-agentcore.{region}.amazonaws.com"
     return f"https://{host}/runtimes/{arn}/invocations?qualifier=DEFAULT"
 
 
 def stop_url(gateway_url: str, target: str) -> str:
-    """Ends a runtime session: its container is stopped; the conversation stays in Memory.
-    Through the gateway, which the Runtime requires."""
+    """Ends a runtime session. Through the gateway, which the Runtime requires."""
     return invoke_url(gateway_url, target, "stopruntimesession")
 
 
 def invoke(
     url: str, token: str | None, session_id: str, prompt: str | None, body: dict | None = None
 ) -> Iterator[dict]:
-    """Send one message; yield the agent's events as they arrive.
-
-    ``token=None`` sends no Authorization header and ``prompt=None`` an empty body: the smoke
-    test uses them to check that the Runtime refuses a caller without a token and to call the
-    stop-session URL.
-    """
+    """Send one message; yield the agent's events as they arrive."""
     headers = {
         "Content-Type": "application/json",
         "Accept": "text/event-stream",
@@ -248,7 +226,6 @@ def main(argv: list[str] | None = None) -> int:
     url = invoke_url(args.gateway_url, args.gateway_target)
 
     def on_auth_url(consent_url: str, state: str) -> None:
-        """Listen first, print the address, then forward the consent from a thread."""
         server = consent_listener(args.return_url)
         print(
             "\nGitHub needs your consent first. Open this address in the browser where you\n"

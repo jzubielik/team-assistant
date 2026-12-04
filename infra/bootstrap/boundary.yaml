@@ -1,15 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
-# team-assistant-<env>-boundary (docs/adr/0001). Deployed by `make deploy` with the operator's
-# own credentials (aws cloudformation deploy, no --role-arn) before the cdk deploy of
-# TeamAssistant-<env>; removed by `make destroy` after it.
-# TeamAssistantCdkPermissionsBoundary-<env> is the permissions boundary of every IAM role of
-# that environment: the most a role of env <env> may ever do. A boundary grants nothing by
-# itself; a role can do only what both its own policy and the boundary allow.
-# The roles are the Runtime's, the two gateways' and the token claims function's (which
-# needs none of it). Every Allow is what the agent or a gateway
-# does at run time, scoped to this environment's Runtime and Memory by name (their ids are
+# team-assistant-<env>-boundary (docs/adr/0001): the most any IAM role of environment <env> may
+# do. Every Allow is scoped to this environment's Runtime and Memory by name (their ids are
 # <name>-<10 characters>).
-# Names: infra/team_assistant_infra/naming.py (Names.boundary_policy, Names.boundary_stack).
 Description: team-assistant permissions boundary of one environment
 
 Parameters:

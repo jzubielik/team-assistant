@@ -1,32 +1,5 @@
-"""The agent: the entry point AgentCore Runtime calls for every request.
-
-A request is one user message, ``{"prompt": ...}``, or the forwarding of a GitHub consent,
-``{"consent": {"session_uri": ...}}``. For a message, in this order:
-
-1. check the message (a non-empty ``prompt`` of at most ``MAX_PROMPT_CHARS`` characters);
-2. find out who is asking (identity.py: the ``sub`` claim of the verified token);
-3. ask the guardrail whether the message is a prompt attack (guard.py);
-4. open that user's conversation history for this session (memory.py), through the Memory
-   gateway with the user's token, as every other call to Memory;
-5. list the user's stored preferences for the system prompt (recall.py, prompts.py);
-6. run the model with the history, the GitHub tools list_issues and get_issue (github.py) and
-   the memory tools search_memory and recall_conversations (recall.py), streaming the answer.
-
-Steps 1 to 3 fail before anything is read from memory, stored or sent to the model. So do a
-request without a session id and an unknown ``client`` name. A session id that another user
-created never gets here: the Runtime refuses it (docs/adr/0003). The answer is a
-stream of events (built in events.py), each a JSON object: ``{"type": "text", "data": ...}``
-for a piece of the answer, ``{"type": "tool", "name": ...}`` when the model calls a tool,
-``{"type": "auth_url", "url": ..., "state": ...}`` when the user must consent in GitHub first,
-then ``{"type": "done", "usage": {...}}``, or
-``{"type": "error", ...}``.
-A consent request makes no model call (consent.py) and answers ``{"type": "consent_done"}``.
-The web page also asks ``{"conversations": {}}`` and ``{"history": {}}`` (conversations.py): no
-model call, always for the token's user, answered by one ``conversations`` or ``history`` event.
-
-Message content, URLs and tokens never go to the log: the one log line per request holds the
-user id, the session id, the outcome and the token counts.
-"""
+"""The entry point AgentCore Runtime calls for every request. Message content, URLs and tokens
+never go to the log: a log line holds the user id, the session id, the outcome and token counts."""
 
 from __future__ import annotations
 
@@ -86,11 +59,8 @@ class ModelCallError(Exception):
 class QuietErrors:
     """Mixin for a Strands model: an error of a model call leaves with its type, not its text.
 
-    Strands copies an error's text into the status of the model, cycle and agent spans, and no
-    redaction setting covers a span status. Error texts of Bedrock and botocore can quote
-    values of the request ("Value '...' at 'toolConfig...'", "Invalid type for parameter ...,
-    value: ..."). ``from None`` drops the original error, so a traceback does not print it
-    either. The two types Strands reacts to (retry, shorter conversation) are kept.
+    Strands copies an error's text, which can quote values of the request, into span statuses
+    that no redaction setting covers.
     """
 
     async def stream(self, *args: Any, **kwargs: Any) -> AsyncIterator[Any]:
@@ -113,7 +83,7 @@ def _refuse_wrong_arguments(event: BeforeToolCallEvent) -> None:
     """Cancel a tool call whose arguments do not fit the tool's parameters.
 
     Strands would otherwise copy its validation error, which quotes the arguments, into the
-    status of the tool's span; a cancelled call has no span.
+    status of the tool's span.
     """
     metadata = getattr(event.selected_tool, "_metadata", None)  # strands-agents 1.64.0
     if metadata is None:
@@ -134,23 +104,19 @@ def build_agent(
     preferences: list[str] | None = None,
     guard: Callable | None = None,
 ) -> Agent:
-    """The Strands agent for one request. Tests pass their own ``model``. ``guard`` checks
-    tool results before the model reads them (guard.py)."""
+    """The Strands agent for one request. Tests pass their own ``model``."""
     agent = Agent(
         model=model
         or QuietBedrockModel(model_id=config.model_id, max_tokens=config.max_output_tokens),
         system_prompt=system_prompt(preferences or []),
         session_manager=session_mgr,
         tools=list(tools or []),
-        # A long conversation keeps its beginning as a summary: before a model call that would
-        # fill 70 % of the model's context window, the oldest messages are replaced by a
-        # summary the same model writes. The summary is stored with the agent's state and
-        # restored with the session. (The default manager drops messages beyond the last 40.)
+        # Before a model call that would fill 70 % of the context window, the oldest messages
+        # are replaced by a summary. The default manager drops messages beyond the last 40.
         conversation_manager=SummarizingConversationManager(proactive_compression=True),
         # The default handler prints the answer to stdout, which is the Runtime's log.
         callback_handler=None,
-        # Strands puts these on every span it creates (agent, cycle, model call, tool call), so
-        # a trace can be found by user or by session. Ids only: no content goes into spans.
+        # Ids only: no content goes into spans.
         trace_attributes={"actor.id": actor, "session.id": session_id},
     )
     agent.hooks.add_callback(BeforeToolCallEvent, _refuse_wrong_arguments)
@@ -169,8 +135,8 @@ def _default_recall(
 ) -> tuple[list[str], list]:
     """The user's preferences for the system prompt and the memory tools of this request.
 
-    If the listing fails, the request is answered without preferences; the log names the
-    error's type only (its message can quote a record).
+    A failed listing costs the preferences only; the log names the error's type (its message
+    can quote a record).
     """
     try:
         preferences = list_preferences(client, memory_id, actor, config.max_preferences)
@@ -231,7 +197,6 @@ async def _consent(
 
 
 def _memory_client(gateway_url: str, region: str, token: str) -> Any:
-    """The request's Memory client: every call goes to the Memory gateway as the user."""
     return gateway_client(gateway_url, region, token)
 
 
@@ -245,7 +210,7 @@ async def _read_memory(
     payload: dict, context: Any, make_client: Callable[[str, str, str], Any]
 ) -> AsyncIterator[dict]:
     """The web page's requests: the user's conversations, or the history of the request's
-    session. The actor is the token's, whatever the body says; no model call."""
+    session. The actor is the token's, whatever the body says."""
     usage = {"input_tokens": 0, "output_tokens": 0}
     kind = "conversations" if "conversations" in payload else "history"
     try:
@@ -293,7 +258,7 @@ async def respond(
     recall: Callable[..., tuple[list[str], list]] | None = None,
     make_guard_client: Callable[[str], Any] | None = None,
 ) -> AsyncIterator[dict]:
-    """Handle one request (see the module docstring). The keyword arguments are for tests."""
+    """Handle one request. The keyword arguments are for tests."""
     if isinstance(payload, dict) and "consent" in payload:
         async for event in _consent(payload, context, complete):
             yield event
@@ -343,8 +308,7 @@ async def respond(
         return guard_clients[0]
 
     # Before the session is opened: a refused message is not stored and the model does not
-    # read it. Only the agent writes to Memory (docs/adr/0009), so this is where a text from
-    # outside is checked.
+    # read it (docs/adr/0009).
     refusal = await asyncio.to_thread(
         message_outcome, guard_client, os.environ["GUARDRAIL_ID"], prompt
     )
@@ -354,12 +318,10 @@ async def respond(
         return
     answer: list[str] = []
     try:
-        # The context manager writes anything still buffered when the request ends.
         open_session = make_session_manager or session_manager
         config = config or load_config()
-        # The tool may need the user's consent: it then hands the consent URL to on_auth_url
-        # and waits for the token. The URL must reach the client at once, so the agent's events
-        # and consent URLs go through one queue, read here in order of arrival.
+        # A consent URL must reach the client while the tool waits for the token, so the
+        # agent's events and consent URLs go through one queue.
         queue: asyncio.Queue = asyncio.Queue()
         loop = asyncio.get_running_loop()
         state = secrets.token_urlsafe(16)
@@ -394,10 +356,8 @@ async def respond(
                 preferences,
                 guard,
             )
-            # The session manager has restored the conversation into the agent: no message
-            # means this is the session's first answer, the only one that gets a title. (Asking
-            # Memory for a title event instead finds it only after a delay, so each answer would
-            # store a new title.)
+            # No restored message: the session's first answer, the only one that gets a title.
+            # Memory finds a title event only after a delay: asking it would store one per answer.
             first_answer = not agent.messages
 
             async def run() -> None:
@@ -444,7 +404,7 @@ async def respond(
         yield events.error("the answer took too many steps; ask for less in one message")
         return
     # The title before done, so the page's list, refreshed on done, shows it. A failure costs
-    # the title only, never the answer; the log names the error type.
+    # the title only.
     try:
         if first_answer:
             await asyncio.to_thread(

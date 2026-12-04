@@ -1,18 +1,10 @@
 """Write the CDK bootstrap template with the deploy-side roles trusting only the deployer.
 
-The stock template (the installed CDK CLI's bootstrap-template.yaml) lets every principal of
-the account assume cdk-<qualifier>-deploy-role, -file-publishing-role, -image-publishing-role
-and -lookup-role (Principal: the account; IAM policies of the caller decide). This script
-copies it and narrows those four trust policies to principals whose ARN matches the caller of
-`make bootstrap` (aws:PrincipalArn, ArnLike), and drops the cross-account trust statements.
-`make bootstrap` passes the result to `cdk bootstrap --template` (docs/adr/0001).
-
     python scripts/bootstrap_template.py --caller-arn <sts arn> OUT
 
-The patterns are derived from the caller: an IAM Identity Center role
-(AWSReservedSSO_<PermissionSet>_<16 hex>) gives every role of that permission set, under
-aws-reserved/sso.amazonaws.com/ with and without a region segment; another assumed role gives
-that role (path /); an IAM user gives that user. The patterns are printed on stdout.
+The stock template lets every principal of the account assume the 4 deploy-side roles; the
+copy narrows their trust to the caller of `make bootstrap` and drops the cross-account trust
+statements (docs/adr/0001). The patterns are printed on stdout.
 """
 
 from __future__ import annotations
@@ -44,7 +36,8 @@ SSO_PATH = "aws-reserved/sso.amazonaws.com/"
 
 
 def derive_patterns(caller_arn: str) -> list[str]:
-    """Trust patterns for the caller of make bootstrap (see the module docstring)."""
+    """Trust patterns for the caller of make bootstrap. An IAM Identity Center role gives every
+    role of its permission set, under SSO_PATH with and without a region segment."""
     if m := _STS.match(caller_arn):
         partition, account, role = m.groups()
         if sso := _SSO_ROLE.match(role):

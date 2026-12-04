@@ -35,7 +35,6 @@ export class ConsentCard {
     this.status.replaceChildren(dots(), "GitHub answered · connecting");
   }
 
-  // The consent is recorded: the card gives way to a short line.
   connected(): void {
     this.element.replaceWith(h("div", { class: "connected" }, "✓ GitHub connected"));
   }

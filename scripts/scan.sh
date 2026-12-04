@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Scanners besides gitleaks (scripts/gitleaks.sh). Each tool runs through scripts/tool.sh
-# (runner image, or NATIVE=1 / PATH).
+# Scanners besides gitleaks (scripts/gitleaks.sh).
 #   scripts/scan.sh lint      actionlint, zizmor (offline), hadolint, shellcheck on every workflow, Dockerfile and shell script (make check)
 #   scripts/scan.sh staged    trufflehog on the staged files; the linters when workflows or Dockerfiles are staged (pre-commit)
 #   scripts/scan.sh history   trufflehog over every commit (make leaks)
 #   scripts/scan.sh audit     pip-audit on uv.lock of / and infra/, npm audit on package-lock.json of infra/ and web/ (make audit; network)
 # trufflehog fails on verified and unknown results (unknown: verification could not finish,
-# e.g. offline). Secrets are never committed to fix a finding; see the gitleaks.sh hints.
+# e.g. offline).
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 cd "$root"
@@ -52,13 +51,8 @@ staged() {
 	return "$status"
 }
 
-# Known vulnerabilities accepted for now, each with its reason. Remove an entry when the
-# dependency that blocks the fix allows it.
-# GHSA-mf5v-w3w3-f6cg (CVE-2026-126360), opentelemetry-api 1.45.1, fixed in 1.45.2: quadratic
-# regular-expression time when a traceparent value holds a newline. aws-opentelemetry-distro
-# 0.22.0 (the latest release) pins opentelemetry-api and opentelemetry-sdk to exactly 1.45.1.
-# Not reachable here: HTTP header values cannot hold a newline, and the agent extracts no trace
-# context from a JSON body.
+# GHSA-mf5v-w3w3-f6cg: opentelemetry-api 1.45.1, pinned by aws-opentelemetry-distro 0.22.0.
+# Not reachable: HTTP header values hold no newline; no trace context is read from a JSON body.
 AUDIT_IGNORED=(--ignore-vuln GHSA-mf5v-w3w3-f6cg)
 
 audit() {

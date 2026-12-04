@@ -1,7 +1,5 @@
-// The page GitHub returns to after a consent (callback.html). It holds no
-// token and calls nothing: it hands session_id and state to the chat tab over a BroadcastChannel
-// and shows what the chat tab answers. The address carries the consent session, so it is
-// cleared from the address bar and history at once.
+// Holds no token and calls nothing. The address carries the consent session, so it is cleared
+// from the address bar and history at once.
 
 import "@fontsource/inter/400.css";
 import "@fontsource/inter/700.css";

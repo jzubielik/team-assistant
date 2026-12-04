@@ -1,6 +1,4 @@
-// The sign-in screen: a gradient hero on the left, the sign-in card on the
-// right. The button goes to Cognito's managed login; there is no registration (the operator
-// creates accounts with make user).
+// No registration: the operator creates accounts with make user.
 
 import { h, logo } from "./dom";
 

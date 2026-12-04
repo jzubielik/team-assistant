@@ -1,8 +1,4 @@
-// Sign-in in the browser, as make login does it (scripts/auth.py): Cognito's managed login with
-// the authorization code and PKCE, asking for the agent's audience (resource), and the existing
-// public app client (the gateway's token exchange works only for the client that issued the
-// token). Tokens live in sessionStorage: one tab, gone when it closes. The access token
-// is refreshed when less than five minutes are left; a refused refresh asks for a new sign-in.
+// Tokens live in sessionStorage: one tab, gone when it closes.
 
 import type { Config } from "./config";
 
@@ -92,7 +88,6 @@ async function tokenRequest(cfg: Config, fields: Record<string, string>, now: nu
   };
 }
 
-// Start a sign-in: keep the state and the verifier for this tab, return the address to go to.
 export async function beginSignIn(cfg: Config, storage: Storage, redirectUri: string): Promise<string> {
   const { verifier, challenge } = await createPkce();
   const state = random(16);
@@ -156,7 +151,6 @@ export class TokenStore {
     this.storage.removeItem(this.key);
   }
 
-  // A valid access token: refreshed when less than five minutes are left.
   async accessToken(now = Date.now()): Promise<string> {
     const tokens = this.get();
     if (!tokens) throw new SignInRequired("not signed in");

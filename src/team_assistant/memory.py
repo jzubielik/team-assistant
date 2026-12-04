@@ -1,16 +1,5 @@
-"""Conversation history in AgentCore Memory, one history per user and session.
-
-The session manager is the class AWS ships in bedrock-agentcore for Strands agents. It writes
-every message as an event under (memory id, actor id, session id) and loads the events of that
-triple when the agent starts. The actor id is the user's id from the verified token
-(identity.py). A conversation that cannot be read back fails the request
-(RestoringSessionManager).
-
-Every call to Memory goes to the Memory gateway with the user's token, not to Memory with the
-agent's role: the gateway permits a call only for the token's user (docs/adr/0008).
-
-Long-term memory is in recall.py.
-"""
+"""Conversation history in AgentCore Memory, one history per user and session. Every call goes to
+the Memory gateway with the user's token, not to Memory with the agent's role (docs/adr/0008)."""
 
 from __future__ import annotations
 
@@ -58,9 +47,7 @@ class HistoryUnavailable(Exception):
 
 def gateway_client(gateway_url: str, region: str, token: str) -> Any:
     """A Memory client (boto3 ``bedrock-agentcore``) whose requests go to the gateway's Memory
-    target, unsigned, with ``token`` as the bearer token. Only the host of ``gateway_url`` is
-    used: the target's path follows it.
-    """
+    target, unsigned, with ``token`` as bearer token; only the host of ``gateway_url`` is used."""
     client = boto3.client(
         "bedrock-agentcore",
         region_name=region,
@@ -91,11 +78,8 @@ class _Session(boto3.Session):
 def session_manager(
     memory_id: str, actor_id: str, session_id: str, region: str, client: Any
 ) -> AgentCoreMemorySessionManager:
-    """A session manager for one conversation that calls Memory with ``client``
-    (gateway_client). Creating it reads the session.
-
-    Use it as a context manager, so messages still buffered are written when the request ends.
-    """
+    """A session manager for one conversation that calls Memory with ``client``; creating it
+    reads the session. As a context manager it writes buffered messages when the request ends."""
     config = AgentCoreMemoryConfig(memory_id=memory_id, actor_id=actor_id, session_id=session_id)
     # The manager builds its clients from the session when it is created.
     return RestoringSessionManager(
@@ -107,13 +91,8 @@ def session_manager(
 
 
 class StoredMessages(AgentCoreMemoryConverter):
-    """The SDK's converter, made to store the result of a GitHub tool as a blob.
-
-    Memory extracts long-term records from conversational payloads and not from blobs, and
-    an issue's text is written by a third party. A blob is still read back into the history
-    of its session. One object per session manager: a result names its call only by id, so
-    the ids of the GitHub calls are kept from the messages that made them.
-    """
+    """Stores the result of a GitHub tool as a blob: Memory extracts long-term records from
+    conversational payloads only. A result names its call only by id, so the call ids are kept."""
 
     def __init__(self) -> None:
         self._calls: set[str] = set()
@@ -133,28 +112,11 @@ class StoredMessages(AgentCoreMemoryConverter):
 
 
 class RestoringSessionManager(AgentCoreMemorySessionManager):
-    """The SDK's session manager, made to read a stored conversation back or fail.
-
-    When a session starts in a new container, the SDK reads three things back: the session's
-    record, the agent's state and the messages. Each read can come back with nothing for a
-    conversation that is stored: the first when Memory returns no record, the second also on
-    any error, the third because the SDK turns any error into an empty list. The SDK then
-    goes on as for a new conversation, and the model answers without the history. Here:
-
-    - a read that raises is repeated, and after the last try the request fails with
-      HistoryUnavailable, before anything is stored or answered;
-    - a session or agent record that is not found although the session has stored messages
-      is read again; a session record that stays missing is written anew (records expire
-      one by one, and a session's record is its oldest), a missing agent state fails the
-      request;
-    - an agent whose state is found but whose messages come back empty is read again.
-
-    What stays possible: Memory answers the plain read of the messages with nothing, without
-    an error, every time it is asked. Nothing here can tell that from a new conversation.
-    """
+    """Reads a stored conversation back or fails with HistoryUnavailable. The SDK treats a
+    session, agent or message read that finds nothing, or fails, as a new conversation."""
 
     def _stored(self, session_id: str) -> list[SessionMessage]:
-        """The session's messages, read plainly: an error is an error."""
+        """The session's messages; an error is raised, not turned into an empty list."""
         events = self.memory_client.list_events(
             memory_id=self.config.memory_id,
             actor_id=self.config.actor_id,
@@ -164,11 +126,8 @@ class RestoringSessionManager(AgentCoreMemorySessionManager):
         return self.converter.events_to_messages(events)
 
     def _again(self, what: str, read: Callable[[], Any], wanted: Callable[[Any], bool]) -> Any:
-        """``read()`` until ``wanted(result)``, at most RESTORE_TRIES times with a pause
-        between; the last result if none is wanted. An error counts as a failed try, except
-        a refusal of the caller (HTTP 401 or 403), which no further try changes. After the
-        last try an error leaves as HistoryUnavailable, without its text: the text can quote
-        a stored message. More than one try leaves a log line that names ``what`` was read."""
+        """``read()`` until ``wanted(result)``, at most RESTORE_TRIES times; the last result if
+        none is wanted. An error leaves as HistoryUnavailable: its text can quote a message."""
         result, cause, tries, found = None, None, 0, False
         for attempt in range(RESTORE_TRIES):
             if attempt:
@@ -204,9 +163,8 @@ class RestoringSessionManager(AgentCoreMemorySessionManager):
 
         session = self._again("session", lambda: read(self, session_id, **kwargs), expected)
         if session is None and seen[0]:
-            # Messages without the session's record: the record expired before them. A new
-            # one makes this a stored session again, so the agent's state and the messages
-            # are read back.
+            # Messages without the session's record: the record expired before them. With a
+            # new one the SDK reads the agent's state and the messages back.
             session = Session(session_id=session_id, session_type=SessionType.AGENT)
             self.create_session(session)
         return session
@@ -239,9 +197,8 @@ class RestoringSessionManager(AgentCoreMemorySessionManager):
     ) -> list[SessionMessage]:
         if session_id != self.config.session_id:
             raise SessionException(f"session id mismatch: expected {self.config.session_id}")
-        # Asked for an agent whose state was found: no message at all is the rare end of a
-        # request that died before its first message was stored, so an empty answer is
-        # asked again before it is believed.
+        # The agent's state was found: no message means a request that died before its first
+        # message was stored, so an empty answer is read again.
         messages = self._again("messages", lambda: self._stored(session_id), bool)
         if self.config.filter_restored_tool_context:
             messages = self._filter_restored_tool_context(messages)

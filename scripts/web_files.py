@@ -3,12 +3,9 @@
     python scripts/web_files.py --dist web/dist --gateway-url <url> --login-domain <url> \
         --client-id <id> --audience <url> --env <env>
 
-Writes config.json from the stack outputs, and into every HTML file a Content-Security-Policy
-meta tag whose connect-src names exactly this environment's gateway and login domain. The
-distribution's header policy is fixed (no environment's address, which would make a loop in
-the stack: infra stack.py, WEB_CSP) and allows any https host for connect-src; the browser
-enforces both policies, so the page can reach only these two. A page with an inline script is
-refused: the policy would block it anyway.
+The meta tag's connect-src names this environment's gateway and login domain. The
+distribution's header policy cannot (a loop in the stack: infra stack.py, WEB_CSP) and allows
+any https host; the browser enforces both policies.
 """
 
 from __future__ import annotations

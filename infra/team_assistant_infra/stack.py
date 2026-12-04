@@ -40,11 +40,8 @@ CALLBACK_URL = "http://localhost:8976/callback"
 # The web page on its development server (make web): after login and after logout.
 # Cognito allows http only for localhost (developer guide, "App clients").
 WEB_LOCAL_URL = "http://localhost:5173/"
-# The hosted page's fixed security headers. connect-src allows any https
-# host here; the exact gateway and login domain are added by a meta tag that make deploy writes
-# into each HTML file, and the browser enforces both policies (the stricter wins). Keeping the
-# environment's addresses out of this header avoids a loop: the distribution would need the
-# gateway, the gateway the Cognito client, and the client the distribution's address.
+# connect-src allows any https host; make deploy adds the exact gateway and login domain in a
+# meta tag. Naming them here would make a cycle: distribution, gateway, Cognito client.
 WEB_CSP = "; ".join(
     [
         "default-src 'self'",
@@ -60,8 +57,7 @@ WEB_CSP = "; ".join(
     ]
 )
 
-# Tracing off ([tracing] enabled = false in config/agent.toml): nothing is exported. The image
-# still starts the agent under ADOT, so the switch is the environment, not the image.
+# The image always starts the agent under ADOT: tracing is switched by the environment.
 TRACING_OFF = {
     # The Runtime adds none of its own OpenTelemetry settings to the container (devguide,
     # observability-configure).
@@ -74,9 +70,8 @@ TRACING_OFF = {
     "OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED": "false",
 }
 
-# Tracing on: what the agent's spans may hold and where they go. Read by Strands and by ADOT
-# (aws-opentelemetry-distro 0.22.0, started by the image's CMD); each value was checked in their
-# installed sources. OTEL_RESOURCE_ATTRIBUTES is left to the Runtime on purpose.
+# Read by Strands and by ADOT (aws-opentelemetry-distro 0.22.0). OTEL_RESOURCE_ATTRIBUTES is
+# left to the Runtime.
 TRACING_ENVIRONMENT = {
     # Spans go to the agent's own log group, which `make destroy` deletes, not to the
     # account's shared aws/spans group.
@@ -93,9 +88,8 @@ TRACING_ENVIRONMENT = {
     "OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED": "false",
     # ADOT replaces these attributes of exception events before export.
     "AWS_REDACT_SPAN_ATTRIBUTES": "exception.message,exception.stacktrace",
-    # ADOT's own default list, plus the clients of AWS and HTTP calls: their spans carry the
-    # error text of a failed call as the span status (it can quote request values) and the
-    # address of the request. The model call and the tool call are still traced by Strands.
+    # ADOT's default list plus the clients of AWS and HTTP calls: their spans carry the error
+    # text of a failed call (it can quote request values) and the address of the request.
     "OTEL_PYTHON_DISABLED_INSTRUMENTATIONS": ",".join(
         [
             *"http,sqlalchemy,psycopg2,pymysql,sqlite3,aiopg,asyncpg,mysql_connector".split(","),
@@ -122,7 +116,6 @@ class TeamAssistantStack(cdk.Stack):
         super().__init__(scope, construct_id, **kwargs)
         self.names = names
         self.config = config or load_config()
-        # Tags on the stack are copied by CloudFormation to every resource that supports tags.
         cdk.Tags.of(self).add("project", PROJECT)
         cdk.Tags.of(self).add("env", names.env)
         # The page's hosting first: Cognito and the Runtime need its address.
@@ -139,16 +132,10 @@ class TeamAssistantStack(cdk.Stack):
         self.gateway_target = self._gateway_target()
 
     def _exchange_provider(self) -> agentcore.CfnOAuth2CredentialProvider:
-        """How the gateway gets the token it sends to the Runtime: it exchanges the caller's
-        token at this environment's user pool (RFC 8693) for a new access token of the same
-        user, bound to the agent.
+        """The gateway's token exchange (RFC 8693) at this environment's user pool.
 
-        The provider acts as the exchange client (_users), the only app client of the pool
-        that may exchange a token, and proves it with that client's secret. The issued token
-        has the user's sub and aud and the exchange client's client_id, which is the only
-        client_id the Runtime and the Memory gateway accept: a token from a login opens the
-        gateway and nothing behind it (docs/adr/0009). It expires with the token it was
-        derived from.
+        The issued token has the exchange client's client_id, the only one the Runtime and the
+        Memory gateway accept (docs/adr/0009).
         """
         secret = secretsmanager.Secret(
             self,
@@ -197,12 +184,7 @@ class TeamAssistantStack(cdk.Stack):
         return provider
 
     def _gateway_target(self) -> agentcore.CfnGatewayTarget:
-        """Where the gateway sends a request it has accepted: this environment's Runtime.
-
-        The gateway does not pass the caller's token on. It exchanges it (_exchange_provider)
-        and sends the issued token, which names the same user; the Runtime verifies it and
-        reads the user from it.
-        """
+        """The gateway's target: this environment's Runtime, called with the exchanged token."""
         stack = cdk.Stack.of(self)
 
         def arn(resource: str) -> str:
@@ -291,13 +273,10 @@ class TeamAssistantStack(cdk.Stack):
         return target
 
     def _gateway(self) -> agentcore.CfnGateway:
-        """The address clients call: an AgentCore Gateway that checks the token of the user's
-        login (this pool, the login client, this environment's audience) before anything
-        reaches the agent.
+        """The address clients call: checks the login token before anything reaches the agent.
 
-        The low-level resource is used on purpose: the Gateway construct always sets the MCP
-        protocol and has no target of the Runtime type (aws-cdk-lib 2.275.0). The target that
-        points at the Runtime is added by _gateway_target.
+        CfnGateway: the Gateway construct always sets the MCP protocol and has no target of the
+        Runtime type (aws-cdk-lib 2.275.0).
         """
         stack = cdk.Stack.of(self)
         # Only this environment's gateway, in this account, can assume the role (a gateway id
@@ -342,10 +321,10 @@ class TeamAssistantStack(cdk.Stack):
         return gateway
 
     def _memory_gateway(self) -> agentcore.CfnGateway:
-        """The only way to Memory, and only the agent's: a gateway that takes the token the
-        agent's request came with (docs/adr/0009) and permits a call only for that user's own
-        actor id and namespaces (docs/adr/0008). A gateway of its own, because access rules
-        refuse every call that no rule permits.
+        """The only way to Memory: permits a call only for the token's own actor id and namespaces
+        (docs/adr/0008, docs/adr/0009).
+
+        A gateway of its own: access rules refuse every call that no rule permits.
         """
         stack = cdk.Stack.of(self)
         # A gateway id is <name>-<10 characters>; the pattern avoids a reference to the
@@ -379,9 +358,8 @@ class TeamAssistantStack(cdk.Stack):
         role.add_to_principal_policy(
             iam.PolicyStatement(
                 sid="MemoryOfTheTokensUser",
-                # What the agent calls (memory.py, conversations.py, titles.py, recall.py).
-                # The session manager reads one event or deletes one only to redact a
-                # message, which this agent never does.
+                # The actions the agent calls. No GetEvent or DeleteEvent: the session manager uses
+                # them only to redact a message, which this agent never does.
                 actions=[
                     "bedrock-agentcore:CreateEvent",
                     "bedrock-agentcore:ListEvents",
@@ -448,7 +426,6 @@ class TeamAssistantStack(cdk.Stack):
                     )
                 )
             ),
-            # The gateway calls Memory with its own role.
             credential_provider_configurations=[
                 Target.CredentialProviderConfigurationProperty(
                     credential_provider_type="GATEWAY_IAM_ROLE"
@@ -478,11 +455,10 @@ class TeamAssistantStack(cdk.Stack):
 
     @staticmethod
     def _memory_rules(gateway_arn: str) -> dict[str, str]:
-        """The access rules (Cedar), by name. An operation's name is
-        <target>___<method>:<path of the Memory API>. A call for events or sessions names an
-        actor, which must be the token's user (sub). A call for records names a namespace,
-        which must be the one the token carries in a claim (_token_claims): Cedar cannot build
-        "/facts/<sub>/" from sub.
+        """The access rules (Cedar), by name.
+
+        A call for records must name the namespace the token carries in a claim (_token_claims):
+        Cedar cannot build "/facts/<sub>/" from sub.
         """
 
         def rule(action: str, condition: str) -> str:
@@ -516,9 +492,8 @@ class TeamAssistantStack(cdk.Stack):
         claims = TOKEN_CLAIMS
         return {
             "own_events": rule(f"in [{', '.join(events)}]", own("actorId", "sub")),
-            # For a new session, the session manager of bedrock-agentcore 1.26.0 also looks
-            # for an event that earlier versions stored under the actor session_<session id>,
-            # and fails when it is refused. No rule lets anyone write under such an actor.
+            # bedrock-agentcore 1.26.0: for a new session the session manager also lists the events
+            # of actor session_<session id> and fails when refused. No rule permits a write there.
             "earlier_layout": rule(
                 f"== {list_events}",
                 "context has input && context.input has actorId && "
@@ -537,10 +512,11 @@ class TeamAssistantStack(cdk.Stack):
         }
 
     def _web(self) -> str:
-        """The web page's hosting: a private bucket that only this distribution reads
-        (origin access control), HTTPS only, fixed security headers. make deploy uploads the
-        files with aws s3 sync, not BucketDeployment (a Lambda function, a role and a CLI layer
-        to copy a few files). Returns the page's address, https://<id>.cloudfront.net."""
+        """The page's hosting: a private bucket behind CloudFront. Returns the page's address.
+
+        make deploy uploads the files with aws s3 sync: BucketDeployment would add a Lambda
+        function, a role and a CLI layer.
+        """
         bucket = s3.Bucket(
             self,
             "PageBucket",
@@ -597,9 +573,7 @@ class TeamAssistantStack(cdk.Stack):
         return url
 
     def _guardrail(self) -> bedrock.CfnGuardrail:
-        """Checks the two texts that reach the agent from outside, the user's message and
-        what the GitHub tools return, for instructions to the assistant before the model
-        reads them (guard.py). Only the PROMPT_ATTACK filter, at LOW."""
+        """Checks the user's message and GitHub tool results (guard.py): PROMPT_ATTACK at LOW."""
         guardrail = bedrock.CfnGuardrail(
             self,
             "Guardrail",
@@ -619,8 +593,7 @@ class TeamAssistantStack(cdk.Stack):
         return guardrail
 
     def _runtime(self) -> agentcore.Runtime:
-        """The agent itself: a container on AgentCore Runtime, callable only with a token of
-        this environment's user pool (docs/adr/0003)."""
+        """The agent: a container on AgentCore Runtime (docs/adr/0003)."""
         runtime = agentcore.Runtime(
             self,
             "Runtime",
@@ -631,10 +604,8 @@ class TeamAssistantStack(cdk.Stack):
                 file="docker/agent.Dockerfile",
                 platform=ecr_assets.Platform.LINUX_ARM64,
             ),
-            # The Runtime checks signature, issuer and expiry of the bearer token, that its
-            # client_id claim is the exchange client (a token the gateway got for the user,
-            # not one from a login) and that its aud claim is this environment's audience,
-            # before the request reaches the agent.
+            # Besides signature, issuer and expiry: client_id must be the exchange client (not a
+            # token from a login) and aud this environment's audience.
             authorizer_configuration=agentcore.RuntimeAuthorizerConfiguration.using_cognito(
                 self.user_pool, [self.exchange_client], [self.names.audience]
             ),
@@ -645,21 +616,15 @@ class TeamAssistantStack(cdk.Stack):
             ),
             environment_variables={
                 "MEMORY_ID": self.memory.attr_memory_id,
-                # Where the agent calls Memory (memory.py).
                 "MEMORY_GATEWAY_URL": self.memory_gateway.attr_gateway_url,
-                # The credential provider the list_issues tool asks for tokens (github.py).
                 "GITHUB_PROVIDER": self.names.github_provider,
                 # The hosted page: its return page after a GitHub consent (config.return_url).
                 "WEB_URL": self.web_url,
-                # The guardrail that checks the user's message and the GitHub tools' results
-                # (guard.py).
                 "GUARDRAIL_ID": self.guardrail.attr_guardrail_id,
                 **(TRACING_ENVIRONMENT if self.config.tracing else TRACING_OFF),
             },
-            # On this platform version the Runtime pins a session to the user who created it
-            # (the token's iss and sub): the same session id from another user is refused
-            # before it reaches the agent. Named here so that it does not depend on the
-            # service's default.
+            # V2 pins a session to the user who created it (the token's iss and sub) and refuses
+            # another user's request for it. Named: independent of the service's default.
             platform_version=agentcore.PlatformVersion.V2,
             # A session that gets no request for 5 minutes is stopped (default: 15), so an
             # abandoned conversation stops holding memory sooner.
@@ -667,12 +632,9 @@ class TeamAssistantStack(cdk.Stack):
                 idle_runtime_session_timeout=cdk.Duration.minutes(5)
             ),
         )
-        # Only requests relayed by this environment's gateway are accepted: a call straight to
-        # the Runtime has no gateway in its identity chain and is refused even with a valid
-        # token. The gateway's request carries that chain only when the gateway itself gets
-        # the token for the Runtime (the target's token exchange); with JWT_PASSTHROUGH the
-        # Runtime refuses the gateway too. The construct's
-        # authorizer has no parameter for this (aws-cdk-lib 2.275.0).
+        # Only requests relayed by this environment's gateway are accepted, and only when the
+        # gateway itself gets the token (token exchange): with JWT_PASSTHROUGH the Runtime refuses
+        # it too. The construct's authorizer has no parameter for this (aws-cdk-lib 2.275.0).
         runtime.node.default_child.add_property_override(
             "AuthorizerConfiguration.CustomJWTAuthorizer.AllowedWorkloadConfiguration",
             {"HostingEnvironments": [{"Arn": self.gateway.attr_gateway_arn}]},
@@ -737,11 +699,8 @@ class TeamAssistantStack(cdk.Stack):
         )
         self._github_permissions(role)
         self._deny_user_id_access(role)
-        # The Runtime construct allows the token actions on every workload identity of the
-        # account, and the boundary (one for every role) allows the gateway's identity. The
-        # agent needs a token only for its own identity, so every other identity is denied.
-        # AgentCore checks these actions against two resources, the identity directory and
-        # the identity itself; the Deny leaves out both for the agent's own identity.
+        # The Runtime construct allows the token actions on every workload identity of the account:
+        # all but the agent's own are denied. AgentCore checks 2 resources, directory and identity.
         stack = cdk.Stack.of(self)
         directory = "workload-identity-directory/default"
         role.add_to_principal_policy(
@@ -767,12 +726,10 @@ class TeamAssistantStack(cdk.Stack):
         )
 
     def _deny_user_id_access(self, role: iam.IRole) -> None:
-        """Deny the two actions that name a user by a plain id instead of a verified token.
+        """Deny the 2 actions that name a user by a plain id instead of a verified token.
 
-        Every request here carries a user's token, so nothing needs them, and with them a
-        caller could act for any user id it chooses (AgentCore developer guide,
-        runtime-security-best-practices). An explicit Deny holds even if an Allow is added
-        later; the Runtime construct allows GetWorkloadAccessTokenForUserId by default.
+        With them a caller could act for any user id (AgentCore developer guide,
+        runtime-security-best-practices); the Runtime construct allows one of them by default.
         """
         role.add_to_principal_policy(
             iam.PolicyStatement(
@@ -789,11 +746,8 @@ class TeamAssistantStack(cdk.Stack):
     def _github_permissions(self, role: iam.IRole) -> None:
         """What the agent needs to get a user's GitHub token and to complete a user's consent.
 
-        Resource types from the IAM service reference for bedrock-agentcore: the account's
-        default token vault, this provider, the workload identity directory and this Runtime's
-        identity. No condition on the user: one role serves every user; the user is named by
-        the token of the request (identity.py). GetSecretValue: AgentCore reads an EXTERNAL
-        client secret with the caller's credentials.
+        No condition on the user: one role serves every user, named by the request's token.
+        GetSecretValue: AgentCore reads an EXTERNAL client secret with the caller's credentials.
         """
         stack = cdk.Stack.of(self)
 
@@ -831,13 +785,10 @@ class TeamAssistantStack(cdk.Stack):
         )
 
     def _memory(self) -> agentcore.CfnMemory:
-        """Where conversations are kept, and the long-term records extracted from them.
+        """Conversations and the long-term records extracted from them.
 
-        The low-level resource is used on purpose: the Memory construct always creates an IAM
-        role, which would hold no permission here (no own key, no stream delivery). Only
-        built-in strategies with overrides need a role, to invoke models in this account.
-        Without an encryption key property the service encrypts with a key it owns (no key to
-        pay for).
+        CfnMemory: the Memory construct always creates an IAM role, which only strategies with
+        overrides need.
         """
         # namespace_templates: the API marks `namespaces` as deprecated.
         Strategy = agentcore.CfnMemory.MemoryStrategyProperty
@@ -870,14 +821,10 @@ class TeamAssistantStack(cdk.Stack):
         return memory
 
     def _github(self, client_id: str) -> agentcore.CfnOAuth2CredentialProvider:
-        """How the agent gets a user's GitHub token: a credential provider of AgentCore
-        Identity for the environment's GitHub OAuth App.
+        """The AgentCore Identity credential provider of the environment's GitHub OAuth App.
 
-        The app's client secret lives in a Secrets Manager secret that the provider references
-        (clientSecretSource EXTERNAL), so the template never holds it. The stack creates the
-        secret with a generated placeholder; make github writes the real value. The client id
-        is not secret but identifies the operator's app, so it comes from local.mk, not from a
-        committed file.
+        The client secret is referenced (EXTERNAL), never in the template: the stack creates a
+        placeholder and make github writes the value.
         """
         secret = secretsmanager.Secret(
             self,
@@ -911,12 +858,11 @@ class TeamAssistantStack(cdk.Stack):
         return provider
 
     def _token_claims(self) -> lambda_.Function:
-        """The function Cognito calls before it issues a token, at login, refresh and the
-        gateway's token exchange: it adds the user's Memory namespaces to the access token as
-        claims. The Memory gateway compares a request's namespace with them (docs/adr/0008).
-        The code is inline: it needs no package and no asset bucket. Its role has no
-        permission, so it writes no log. An event without a user id gets no claims: the token
-        is still issued, and the gateway then refuses its calls for records.
+        """The pre token generation function: adds the user's Memory namespaces to the access
+        token as claims (docs/adr/0008).
+
+        Its role has no permission, so it writes no log. An event without a user id gets no
+        claims: the Memory gateway then refuses its calls for records.
         """
         source = (
             f"CLAIMS = {claim_templates()!r}\n"
@@ -963,7 +909,6 @@ class TeamAssistantStack(cdk.Stack):
             # Essentials: the lowest plan that binds an access token to a resource (the aud
             # claim, RFC 8707).
             feature_plan=cognito.FeaturePlan.ESSENTIALS,
-            # Only the operator creates users (make user); nobody can register.
             self_sign_up_enabled=False,
             sign_in_aliases=cognito.SignInAliases(username=True),
             # No e-mail or phone: no messages are sent, so no SES or SNS setup and no cost.
@@ -1001,16 +946,12 @@ class TeamAssistantStack(cdk.Stack):
             refresh_token_validity=cdk.Duration.days(1),
             prevent_user_existence_errors=True,
         )
-        # Without this property Cognito also allows the password (SRP) and custom flows of its
-        # API (CreateUserPoolClient, ExplicitAuthFlows). Managed login is the only way in here;
-        # the refresh flow keeps a login alive. No token exchange: that is the exchange
-        # client's.
+        # Without this property Cognito also allows the password (SRP) and custom flows. No token
+        # exchange: that is the exchange client's.
         client.node.default_child.explicit_auth_flows = ["ALLOW_REFRESH_TOKEN_AUTH"]
-        # The client the gateway acts as when it exchanges a user's token for the one it sends
-        # to the Runtime (RFC 8693, _exchange_provider). It has a secret, so only the gateway
-        # can make that token. Nobody logs in with it: it has no login pages (no style, see
-        # below) and a code could not be redeemed without the secret. Cognito still wants the
-        # scope allowed for this client, which takes an OAuth flow and a callback address.
+        # The client the gateway acts as in the token exchange (_exchange_provider): its secret
+        # lets only the gateway make that token. Cognito requires the scope allowed for this
+        # client, which takes an OAuth flow and a callback address.
         exchange = pool.add_client(
             "ExchangeClient",
             user_pool_client_name=f"{names.user_pool}-exchange",
@@ -1022,9 +963,8 @@ class TeamAssistantStack(cdk.Stack):
                 callback_urls=[f"{self.web_url}/"],
             ),
             supported_identity_providers=[cognito.UserPoolClientIdentityProvider.COGNITO],
-            # An exchange issues an access token only, which expires with the login's token.
-            # Should this client ever issue others: 60 minutes each, the shortest Cognito
-            # takes for a refresh token.
+            # An exchange issues an access token only. 60 minutes: the shortest Cognito takes for a
+            # refresh token.
             access_token_validity=cdk.Duration.minutes(60),
             id_token_validity=cdk.Duration.minutes(60),
             refresh_token_validity=cdk.Duration.minutes(60),
@@ -1043,11 +983,8 @@ class TeamAssistantStack(cdk.Stack):
             client_id=client.user_pool_client_id,
             use_cognito_provided_values=True,
         )
-        # The resource a login asks its token to be bound to (auth.py sends resource=<this>);
-        # the token then carries it as aud. Registered as a resource server, without scopes,
-        # because the Cognito guide starts from one; the URL has no network meaning.
-        # The name is given because it defaults to the identifier, and a name may not hold
-        # ":" or "/" (cognito-idp ResourceServerNameType).
+        # The resource a login binds its token to (the aud claim); the URL has no network meaning.
+        # The name is set because it defaults to the identifier, and a name may not hold ":" or "/".
         pool.add_resource_server(
             "Audience",
             identifier=names.audience,
@@ -1056,7 +993,6 @@ class TeamAssistantStack(cdk.Stack):
         region = cdk.Stack.of(self).region
         cdk.CfnOutput(self, "UserPoolId", value=pool.user_pool_id)
         cdk.CfnOutput(self, "UserPoolClientId", value=client.user_pool_client_id)
-        # Where a verifier of tokens (the Runtime, the gateway) finds the pool's signing keys.
         self.discovery_url = (
             f"https://cognito-idp.{region}.amazonaws.com/{pool.user_pool_id}"
             "/.well-known/openid-configuration"
@@ -1094,7 +1030,6 @@ def build_app(app: cdk.App) -> cdk.App:
         env=cdk.Environment(account=n.account, region=n.region),
         # This project's own CDK bootstrap, not the account's default one (docs/adr/0001).
         synthesizer=cdk.DefaultStackSynthesizer(qualifier=CDK_QUALIFIER),
-        # Every IAM role of the stack gets this environment's permissions boundary.
         permissions_boundary=cdk.PermissionsBoundary.from_name(n.boundary_policy),
     )
     return app

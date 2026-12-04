@@ -1,5 +1,5 @@
-// Fails when the production build (dist/) contains mock-mode code: the mock user's name is a
-// marker that only src/mockSession.ts holds: no mock code in the hosted page.
+// Fails when the production build (dist/) contains the mock user's name, a marker that only
+// src/mockSession.ts holds.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 

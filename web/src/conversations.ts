@@ -1,8 +1,3 @@
-// The user's conversations and their history, from the agent: the agent
-// lists them with ListSessions and reads a history with ListEvents, always for the user of the
-// token. The open conversation's id stays in sessionStorage, so reloading the tab reopens it
-// from Memory instead of keeping half-drawn messages.
-
 import { invoke } from "./agent";
 import type { Config } from "./config";
 import type { ConversationItem, Turn } from "./events";
@@ -88,9 +83,8 @@ export function titleOf(item: ConversationItem): string {
 
 const CURRENT_KEY = "team-assistant.session";
 
-// The open conversation of this tab, kept per user id (the token's sub): a session id belongs
-// to the user who created it (the Runtime refuses it to anyone else), so another user who signs
-// in in the same tab must not get it back. Without a user id nothing is kept.
+// Kept per user id (the token's sub): the Runtime refuses a session id to anyone but its
+// creator, so another user who signs in in the same tab must not get it back.
 export class CurrentConversation {
   private readonly key: string | null;
 

@@ -1,13 +1,5 @@
-"""The title of a conversation, for the web page's list.
-
-After the first answer of a session the agent asks the configured model for a title of a few
-words (one Converse call; the agent's role may already invoke that model) and stores it in the
-session as an event of its own: a ``blob`` payload ``{"title": ...}`` with metadata
-``kind = title`` (conversations.TITLE_KIND). The Strands session manager reads only
-conversational payloads and two-element blob lists back as messages
-(``bedrock_agentcore`` 1.26.0, ``bedrock_converter.py``), so the title never enters the
-conversation. The question and answer go to the model only; nothing of them is logged.
-"""
+"""The title of a conversation, stored as a ``blob`` event ``{"title": ...}``: the SDK reads only
+conversational payloads and 2-element blob lists back as messages (bedrock_converter.py)."""
 
 from __future__ import annotations
 

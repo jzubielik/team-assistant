@@ -1,10 +1,5 @@
-"""The events the agent streams to its clients, in one place.
-
-Each is a JSON object with a ``type``. ``EVENT_FIELDS`` lists the exact fields of each type; the
-agent builds its events with the functions below, its tests check every event against
-``EVENT_FIELDS``, and so do the tests of the page's mock agent (web/mock/scenarios), so the
-mock cannot drift from the agent. The page reads them in web/src/events.ts.
-"""
+"""The events the agent streams to its clients. The tests of the agent and of the page's mock
+agent (web/mock/scenarios) check every event against ``EVENT_FIELDS``."""
 
 from __future__ import annotations
 

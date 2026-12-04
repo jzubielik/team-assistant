@@ -1,9 +1,5 @@
-// The chat: one conversation (a runtime session id) at a time. A message goes to the agent and
-// its events are drawn as they arrive. "New conversation" stops the current runtime session and
-// starts another id; "End session" stops it and keeps the id, so the next message continues the
-// conversation from Memory. The sidebar lists the user's conversations; opening
-// one draws its history from Memory and continues it. The open conversation's id survives a
-// reload of the tab.
+// "New conversation" stops the runtime session and starts another id; "End session" stops it
+// and keeps the id, so the next message continues the conversation from Memory.
 
 import { invoke, newSessionId, stopSession } from "./agent";
 import { SignInRequired } from "./auth";
@@ -16,7 +12,6 @@ import { ConsentCard } from "./ui/consentCard";
 import { type Layout, buildLayout, initial } from "./ui/layout";
 import { conversationsUnavailable, renderConversations } from "./ui/sidebar";
 
-// Who is signed in, and how to get a valid access token (Cognito, or the mock).
 export interface SignedIn {
   // The token's sub; empty when the token has none.
   id: string;
@@ -27,14 +22,12 @@ export interface SignedIn {
 
 const TITLE_WORDS = 6;
 
-// Which return page the agent sends a GitHub consent to: the development server's or the
-// hosted page's. The agent maps the name to an address it knows; it never takes an address.
-// (main.ts sends 127.0.0.1 to localhost first: the return page and Cognito know localhost.)
+// Names the return page for a GitHub consent. The agent maps the name to an address it knows;
+// it never takes an address.
 export function clientName(hostname = window.location.hostname): "web" | "web-local" {
   return hostname === "localhost" ? "web-local" : "web";
 }
 
-// Why a token could not be had: a refused sign-in, or Cognito out of reach for a moment.
 function tokenTrouble(error: unknown): string {
   return error instanceof SignInRequired
     ? "your sign-in has expired; sign in again"
@@ -53,7 +46,6 @@ export class App {
   private started = false;
   private layout!: Layout;
   private chat!: ChatView;
-  // The consent the current question waits for: its state (kept in memory only) and its card.
   private waiting: { state: string; card: ConsentCard } | null = null;
   private channel!: BroadcastChannel;
   private current!: CurrentConversation;
@@ -117,9 +109,8 @@ export class App {
     }
   }
 
-  // A return from callback.html: sent to the agent only for the state this question waits
-  // for, in a runtime session of its own, as make chat does; the question's
-  // request is still open and continues once the agent has the token.
+  // A consent return is sent to the agent only for the state this question waits for, in a
+  // runtime session of its own; the question's request stays open.
   private async consentReturned(got: ConsentReturn): Promise<void> {
     const acceptance = acceptReturn(this.waiting?.state ?? null, got);
     if (acceptance === "unknown-state") {
@@ -184,13 +175,11 @@ export class App {
     this.layout.composer.focus();
   }
 
-  // Stop the runtime session of the conversation being left; its history stays in Memory.
   private leave(): void {
     const previous = this.sessionId;
     if (this.started) void this.auth.token().then((token) => stopSession(this.cfg, token, previous));
   }
 
-  // Open a conversation: its history from Memory, then the next message continues it.
   private async open(sessionId: string): Promise<void> {
     if (this.busy) return;
     if (sessionId !== this.sessionId) this.leave();

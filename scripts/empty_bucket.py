@@ -3,10 +3,7 @@
     python scripts/empty_bucket.py --profile <p> --region <r> --bucket <name>
 
 The bootstrap template keeps that bucket when its stack is deleted (DeletionPolicy: Retain) and
-turns versioning on, so a deleted object still has its versions and a delete marker. Every
-version and every delete marker is deleted, 1,000 per request (the S3 limit of DeleteObjects),
-then the bucket. A bucket that does not exist is not an error: there is nothing to delete.
-Prints counts only, never object names (they are hashes of templates and assets).
+turns versioning on, so a deleted object still has its versions and a delete marker.
 """
 
 from __future__ import annotations

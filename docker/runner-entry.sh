@@ -1,7 +1,6 @@
 #!/bin/bash
-# Entry point of the tool runner. The dependency volumes belong to one image tag, and the tag
-# hashes the lock files, so an empty volume means "this set of locked dependencies was never
-# installed": install it once, leave a stamp, then run the requested command.
+# The dependency volumes belong to one image tag, and the tag hashes the lock files: an empty
+# volume means this set of locked dependencies was never installed.
 set -euo pipefail
 stamp=/work/.venv/.runner-synced
 if [[ ! -e $stamp ]]; then

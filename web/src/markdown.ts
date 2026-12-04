@@ -1,12 +1,8 @@
-// The agent's answers are Markdown. Model text is never trusted as HTML:
-// markdown-it escapes raw HTML (html: false), links must be https to a host in LINK_HOSTS, and
-// images are off, so an answer cannot run script, make the browser load anything, or link to
-// an address made up by text the agent read. The page inserts the result as HTML only because
-// of these settings; tests pin each of them.
+// Model text is never trusted as HTML: raw HTML is escaped, links must be https to a host in
+// LINK_HOSTS, images are off. Tests pin each setting.
 //
-// Issue lists: the agent writes "- **[#<number>](<url>)** <title> `label`"
-// (the number a link to the issue; a plain "**#<number>**" works too); such a list item gets
-// class "issue" and its inline code class "label", which styles.css draws as a row with pills.
+// A list item "- **[#<number>](<url>)** <title> `label`" gets class "issue" and its inline
+// code class "label" (styles.css).
 
 import MarkdownIt from "markdown-it";
 

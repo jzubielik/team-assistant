@@ -2,9 +2,8 @@
 
     python scripts/github_secret.py --profile <p> --region <r> --secret-id <name>
 
-Reads the secret at a hidden prompt and writes it, as {"client_secret": ...}, into the Secrets
-Manager secret that the stack created and that the GitHub credential provider of AgentCore
-Identity references (infra/team_assistant_infra/stack.py, _github). Prints no part of it.
+Reads the secret at a hidden prompt and prints no part of it. The secret is the one the GitHub
+credential provider references (infra/team_assistant_infra/stack.py, _github).
 """
 
 from __future__ import annotations
