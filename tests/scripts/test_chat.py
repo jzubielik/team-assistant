@@ -173,9 +173,9 @@ def test_the_consent_session_is_read_from_the_return_and_the_state_must_match():
         chat.session_from_return(path, "s-2")
 
 
-def test_a_return_without_state_is_accepted_with_a_warning(capsys):
-    assert chat.session_from_return(f"/github/callback?session_id={URI}", "s-1") == URI
-    assert "carried no state" in capsys.readouterr().err
+def test_a_return_without_state_is_refused():
+    with pytest.raises(chat.ChatError, match="no state"):
+        chat.session_from_return(f"/github/callback?session_id={URI}", "s-1")
 
 
 def test_a_return_without_a_session_names_the_parameters_it_carried():
