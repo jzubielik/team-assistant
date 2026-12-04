@@ -34,12 +34,6 @@ def test_the_meta_policy_lets_the_page_reach_only_the_gateway_and_the_login_doma
     assert policy == f"connect-src 'self' {GATEWAY} {LOGIN}"
 
 
-@pytest.mark.parametrize("bad", ["http://gw.example", "", "https://gw_example;x"])
-def test_an_address_that_is_not_https_with_a_plain_host_is_refused(bad):
-    with pytest.raises(ValueError):
-        web_files.connect_policy(bad, LOGIN)
-
-
 def test_only_the_origin_reaches_the_policy_never_a_path_or_quote():
     policy = web_files.connect_policy("https://gw.example/x'; script-src *", LOGIN)
     assert policy == f"connect-src 'self' https://gw.example {LOGIN}"
@@ -84,15 +78,3 @@ def test_publish_writes_config_and_the_policy_into_every_html_file(tmp_path):
     for name in ("index.html", "callback.html"):
         assert f"connect-src 'self' {GATEWAY} {LOGIN}" in (tmp_path / name).read_text()
     assert (tmp_path / "assets" / "main-abc.js").read_text() == "console.log(1)"
-
-
-def test_publish_refuses_a_build_without_html(tmp_path):
-    with pytest.raises(ValueError, match="no HTML"):
-        web_files.publish(
-            tmp_path,
-            gateway_url=GATEWAY,
-            login_domain=LOGIN,
-            client_id="c",
-            audience="a",
-            env="dev",
-        )

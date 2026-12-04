@@ -26,7 +26,7 @@
         --gateway-target <name> --runtime-arn <arn> --memory-id <id> --login-domain <url> \
         --client-id <id> --env <env> --web-url <url> --web-bucket <name> --guardrail-id <id> \
         --memory-gateway-url <url> --exchange-client-id <id> --exchange-secret <name> \
-        --audience <url> [--user-a alice] [--user-b bob]
+        --audience <url>
 
 Both users must be logged in (make login). Prints one line per check, PASS or FAIL, and exits
 1 when any check failed. Each run costs a handful of model calls. Long-term records are
@@ -609,8 +609,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--exchange-client-id", required=True)
     parser.add_argument("--exchange-secret", required=True)
     parser.add_argument("--audience", required=True)
-    parser.add_argument("--user-a", default="alice")
-    parser.add_argument("--user-b", default="bob")
     args = parser.parse_args(argv)
     endpoints = auth.Endpoints(args.login_domain, args.client_id)
     url = chat.invoke_url(args.gateway_url, args.gateway_target)
@@ -788,7 +786,7 @@ def main(argv: list[str] | None = None) -> int:
             return error.response["ResponseMetadata"]["HTTPStatusCode"]
         return 200
 
-    a, b = args.user_a, args.user_b
+    a, b = "alice", "bob"
     actors = [auth._claims(token(user))["sub"] for user in (a, b)]
     print(f"purge: {purge(client, args.memory_id, actors)} record(s) of earlier runs deleted")
     code = run(

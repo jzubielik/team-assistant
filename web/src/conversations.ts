@@ -90,8 +90,7 @@ const CURRENT_KEY = "team-assistant.session";
 
 // The open conversation of this tab, kept per user id (the token's sub): a session id belongs
 // to the user who created it (the Runtime refuses it to anyone else), so another user who signs
-// in in the same tab must not get it back. Without a user id nothing is kept. Storage can be
-// refused (private modes, settings); the page then works without reopening after a reload.
+// in in the same tab must not get it back. Without a user id nothing is kept.
 export class CurrentConversation {
   private readonly key: string | null;
 
@@ -103,26 +102,14 @@ export class CurrentConversation {
   }
 
   get(): string | null {
-    try {
-      return this.key ? this.storage.getItem(this.key) : null;
-    } catch {
-      return null;
-    }
+    return this.key ? this.storage.getItem(this.key) : null;
   }
 
   set(sessionId: string): void {
-    try {
-      if (this.key) this.storage.setItem(this.key, sessionId);
-    } catch {
-      // Without storage a reload starts a new conversation.
-    }
+    if (this.key) this.storage.setItem(this.key, sessionId);
   }
 
   clear(): void {
-    try {
-      if (this.key) this.storage.removeItem(this.key);
-    } catch {
-      // Nothing stored.
-    }
+    if (this.key) this.storage.removeItem(this.key);
   }
 }

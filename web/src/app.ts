@@ -55,7 +55,7 @@ export class App {
   private chat!: ChatView;
   // The consent the current question waits for: its state (kept in memory only) and its card.
   private waiting: { state: string; card: ConsentCard } | null = null;
-  private channel: BroadcastChannel | null = null;
+  private channel!: BroadcastChannel;
   private current!: CurrentConversation;
   private items: ConversationItem[] = [];
   private readonly titles = new Map<string, string>();
@@ -146,7 +146,7 @@ export class App {
     }
     if (ok) card.connected();
     else card.failed(`GitHub not connected: ${message}`);
-    this.channel?.postMessage({ ack: got.state, ok, message: ok ? "" : message });
+    this.channel.postMessage({ ack: got.state, ok, message: ok ? "" : message });
   }
 
   // Draw one event; true when it ends the answer.
@@ -232,10 +232,6 @@ export class App {
   }
 
   private drawList(): void {
-    if (this.items.length === 0 && !this.started) {
-      renderConversations(this.layout.conversations, [], null, () => {});
-      return;
-    }
     renderConversations(this.layout.conversations, this.items, this.started ? this.sessionId : null, (item) =>
       void this.open(item.session_id),
     );

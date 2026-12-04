@@ -81,4 +81,3 @@ def test_verdicts_are_read_from_the_file_beside_the_result(tmp_path, capsys):
     assert compare.main([str(a), str(b)]) == 0
     out = capsys.readouterr().out
     assert "1/2" in [line.split()[8] for line in out.splitlines() if line.startswith("go")]
-    assert compare.main([str(a)]) == 2

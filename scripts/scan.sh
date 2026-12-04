@@ -64,7 +64,6 @@ AUDIT_IGNORED=(--ignore-vuln GHSA-mf5v-w3w3-f6cg)
 audit() {
 	local status=0 dir req
 	for dir in . infra; do
-		[[ -f "$dir/uv.lock" ]] || continue
 		echo "+ pip-audit ($dir/uv.lock)" >&2
 		req=$(mktemp)
 		(cd "$dir" && uv export --frozen --no-emit-project --quiet --format requirements-txt -o "$req")
@@ -75,7 +74,6 @@ audit() {
 	# The lock file alone: no node_modules needed, and development packages count too (they
 	# run in the build).
 	for dir in infra web; do
-		[[ -f "$dir/package-lock.json" ]] || continue
 		echo "+ npm audit ($dir/package-lock.json)" >&2
 		(cd "$dir" && npm audit --package-lock-only --no-fund) || status=1
 	done
@@ -85,11 +83,8 @@ audit() {
 case "${1:-}" in
 lint)
 	s=0
-	# No workflow directory, nothing to lint (actionlint fails without one).
-	if [[ -d .github/workflows ]]; then
-		actionlint || s=1
-		zizmor || s=1
-	fi
+	actionlint || s=1
+	zizmor || s=1
 	hadolint || s=1
 	shellcheck || s=1
 	exit "$s"

@@ -255,13 +255,12 @@ async def _read_memory(
         _log("rejected", None, None, usage, reason="identity")
         yield events.error(f"cannot tell who is asking: {error}")
         return
-    memory_id, region = os.environ.get("MEMORY_ID"), os.environ.get("AWS_REGION")
-    gateway_url = os.environ.get("MEMORY_GATEWAY_URL")
+    memory_id, region = os.environ["MEMORY_ID"], os.environ.get("AWS_REGION")
+    gateway_url = os.environ["MEMORY_GATEWAY_URL"]
     session_id = context.session_id
-    configured = memory_id and region and gateway_url
-    if not configured or (kind == "history" and not session_id):
-        _log("rejected", actor, session_id, usage, reason="session id or agent settings")
-        yield events.error("the request has no session id, or the agent is not configured")
+    if not region or (kind == "history" and not session_id):
+        _log("rejected", actor, session_id, usage, reason="session id or region")
+        yield events.error("the request has no session id, or the agent has no region")
         return
     client = make_client(gateway_url, region, token)
     try:
@@ -321,16 +320,16 @@ async def respond(
         yield events.error(f"cannot tell who is asking: {error}")
         return
     session_id = context.session_id
-    memory_id, region = os.environ.get("MEMORY_ID"), os.environ.get("AWS_REGION")
-    gateway_url = os.environ.get("MEMORY_GATEWAY_URL")
-    if not session_id or not memory_id or not region or not gateway_url:
-        _log("rejected", actor, session_id, usage, reason="session id or agent settings")
-        yield events.error("the request has no session id, or the agent is not configured")
+    memory_id, region = os.environ["MEMORY_ID"], os.environ.get("AWS_REGION")
+    gateway_url = os.environ["MEMORY_GATEWAY_URL"]
+    if not session_id or not region:
+        _log("rejected", actor, session_id, usage, reason="session id or region")
+        yield events.error("the request has no session id, or the agent has no region")
         return
     try:
         # Where the browser returns after a GitHub consent: chosen by the client's name from a
         # fixed list, never an address from the request.
-        return_to = return_url(payload.get("client"), os.environ.get("WEB_URL"))
+        return_to = return_url(payload.get("client"), os.environ["WEB_URL"])
     except ValueError as error:
         _log("rejected", actor, session_id, usage, reason="client")
         yield events.error(str(error))
@@ -347,7 +346,7 @@ async def respond(
     # read it. Only the agent writes to Memory (docs/adr/0009), so this is where a text from
     # outside is checked.
     refusal = await asyncio.to_thread(
-        message_outcome, guard_client, os.environ.get("GUARDRAIL_ID"), prompt
+        message_outcome, guard_client, os.environ["GUARDRAIL_ID"], prompt
     )
     if refusal:
         _log("rejected", actor, session_id, usage, reason="guardrail")
@@ -375,7 +374,7 @@ async def respond(
             recall or _default_recall, client, memory_id, actor, session_id, config
         )
         tools = [*tools, *memory]
-        guard = guard_hook(guard_client, os.environ.get("GUARDRAIL_ID"))
+        guard = guard_hook(guard_client, os.environ["GUARDRAIL_ID"])
         called: set[str] = set()
         stopped = False
         # Opening the session and building the agent read the conversation back from Memory,

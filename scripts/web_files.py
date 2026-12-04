@@ -25,10 +25,8 @@ INLINE_SCRIPT = re.compile(r"<script(?![^>]*\bsrc=)[^>]*>", re.IGNORECASE)
 
 
 def origin(url: str) -> str:
-    """The https origin of ``url``; ValueError for anything else (it goes into a policy)."""
+    """The https origin of ``url``."""
     parts = urlsplit(url)
-    if parts.scheme != "https" or not re.fullmatch(r"[a-z0-9.-]+", parts.hostname or ""):
-        raise ValueError(f"not an https address: {url!r}")
     return f"https://{parts.hostname}" + (f":{parts.port}" if parts.port else "")
 
 
@@ -51,8 +49,6 @@ def publish(
     dist: Path, *, gateway_url: str, login_domain: str, client_id: str, audience: str, env: str
 ) -> None:
     pages = sorted(dist.glob("*.html"))
-    if not pages:
-        raise ValueError(f"no HTML in {dist}: build the page first (npm run build)")
     policy = connect_policy(gateway_url, login_domain)
     for page in pages:
         page.write_text(with_policy(page.read_text(), policy))

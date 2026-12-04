@@ -44,7 +44,7 @@ aws_() {
 # documents and tickets, and the account id must not travel with it.
 mask() {
 	local text=$1
-	[[ -z "${CALLER_ACCOUNT:-}" ]] || text=${text//$CALLER_ACCOUNT/<account>}
+	text=${text//$CALLER_ACCOUNT/<account>}
 	printf '%s\n' "$text"
 }
 

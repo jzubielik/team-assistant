@@ -4,19 +4,12 @@
 # installed": install it once, leave a stamp, then run the requested command.
 set -euo pipefail
 stamp=/work/.venv/.runner-synced
-if [[ -f /work/uv.lock && ! -e $stamp ]]; then
+if [[ ! -e $stamp ]]; then
 	echo "==> runner: installing locked dependencies into the volumes (first run of this image tag)" >&2
 	(cd /work && uv sync --locked --quiet) >&2
-	# Each part (infra/, web/) is installed when it has a lock file.
-	if [[ -f /work/infra/uv.lock ]]; then
-		(cd /work/infra && uv sync --locked --quiet) >&2
-	fi
-	if [[ -f /work/infra/package-lock.json ]]; then
-		(cd /work/infra && npm ci --no-audit --no-fund --silent) >&2
-	fi
-	if [[ -f /work/web/package-lock.json ]]; then
-		(cd /work/web && npm ci --no-audit --no-fund --silent) >&2
-	fi
+	(cd /work/infra && uv sync --locked --quiet) >&2
+	(cd /work/infra && npm ci --no-audit --no-fund --silent) >&2
+	(cd /work/web && npm ci --no-audit --no-fund --silent) >&2
 	touch "$stamp"
 fi
 exec "$@"

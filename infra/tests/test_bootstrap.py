@@ -8,6 +8,8 @@ import pytest
 import yaml
 from team_assistant_infra import naming
 
+from conftest import CONTEXT
+
 BOOTSTRAP = Path(__file__).resolve().parents[1] / "bootstrap"
 ROLE_ARN = "arn:${AWS::Partition}:iam::${AWS::AccountId}:role" + naming.ROLE_PATH + "*"
 BOUNDARY_ARN = (
@@ -15,8 +17,7 @@ BOUNDARY_ARN = (
 )
 # Actions that give a role permissions; each must require the boundary.
 # names() and CDK context for a stack synthesized in these tests.
-NAMES_ARGS = ("dev", "123456789012", "eu-west-1", "0a1b2c3d")
-CONTEXT = {"account": "123456789012", "region": "eu-west-1", "login_suffix": "0a1b2c3d"}
+NAMES_ARGS = ("unittest", "123456789012", "eu-west-1", "0a1b2c3d")
 GRANTING = {"iam:CreateRole", "iam:PutRolePolicy", "iam:AttachRolePolicy"}
 # Never allowed to the execution role.
 FORBIDDEN = {
@@ -87,7 +88,7 @@ def test_policy_names_match_naming():
     assert names == list(naming.EXECUTION_POLICIES)
     (boundary,) = policies(BOUNDARY).values()
     assert text(boundary["ManagedPolicyName"]) == naming.BOUNDARY_POLICY_PREFIX + "${Env}"
-    assert naming.names(*NAMES_ARGS).boundary_policy == (naming.BOUNDARY_POLICY_PREFIX + "dev")
+    assert naming.names(*NAMES_ARGS).boundary_policy == (naming.BOUNDARY_POLICY_PREFIX + "unittest")
 
 
 def test_no_allow_uses_a_wildcard_action():
@@ -242,7 +243,7 @@ def test_boundary_lets_the_memory_gateway_ask_this_environments_access_rules():
     n = naming.names(*NAMES_ARGS)
     # The boundary names the engine by the Memory's name parameter.
     assert n.policy_engine == n.memory
-    assert n.memory_gateway == "team-assistant-dev-memory"
+    assert n.memory_gateway == "team-assistant-unittest-memory"
 
 
 def test_bootstrap_version_parameter_matches_the_qualifier():
@@ -407,8 +408,8 @@ def test_boundary_lets_the_gateway_exchange_tokens_with_its_own_identity_and_pro
     secrets = [text(r) for r in as_list(by_sid["GithubClientSecret"]["Resource"])]
     assert any(r.endswith(":secret:team-assistant/${Env}/exchange-*") for r in secrets)
     n = naming.names(*NAMES_ARGS)
-    assert n.gateway == "team-assistant-dev-gateway"
-    assert n.exchange_provider == "team-assistant-dev-exchange"
+    assert n.gateway == "team-assistant-unittest-gateway"
+    assert n.exchange_provider == "team-assistant-unittest-exchange"
 
 
 def test_boundary_covers_every_action_of_the_stacks_role():
@@ -417,7 +418,7 @@ def test_boundary_covers_every_action_of_the_stacks_role():
     from team_assistant_infra.stack import build_app
 
     app = build_app(cdk.App(context=CONTEXT))
-    template = app.synth().get_stack_by_name("TeamAssistant-dev").template
+    template = app.synth().get_stack_by_name("TeamAssistant-unittest").template
     granted = {
         action
         for resource in template["Resources"].values()

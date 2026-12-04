@@ -96,7 +96,7 @@ class MockAgent {
     };
 
     if (typeof sessionId !== "string" || sessionId.length < 33 || sessionId.length > 100) {
-      await send({ type: "error", message: "the request has no session id, or the agent is not configured" });
+      await send({ type: "error", message: "the request has no session id, or the agent has no region" });
     } else if (typeof body !== "object" || body === null) {
       await send({ type: "error", message: "the request needs a non-empty 'prompt'" });
     } else if ("consent" in body) {

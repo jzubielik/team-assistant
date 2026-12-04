@@ -15,8 +15,6 @@ export class ConfigError extends Error {
   override name = "ConfigError";
 }
 
-const LOCAL = new Set(["localhost", "127.0.0.1"]);
-
 function text(raw: Record<string, unknown>, key: string, required: boolean): string {
   const value = raw[key];
   if (typeof value === "string" && value !== "") return value;
@@ -33,7 +31,7 @@ function url(raw: Record<string, unknown>, key: string, required: boolean, mock:
   } catch {
     throw new ConfigError(`config.json: ${key} is not a URL`);
   }
-  const local = mock && parsed.protocol === "http:" && LOCAL.has(parsed.hostname);
+  const local = mock && parsed.protocol === "http:" && parsed.hostname === "localhost";
   if (parsed.protocol !== "https:" && !local) {
     throw new ConfigError(`config.json: ${key} must be an https address`);
   }

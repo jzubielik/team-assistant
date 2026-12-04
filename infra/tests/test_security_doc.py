@@ -9,15 +9,16 @@ import aws_cdk as cdk
 import pytest
 from team_assistant_infra.stack import build_app
 
+from conftest import CONTEXT
+
 DOC = (Path(__file__).resolve().parents[2] / "docs" / "security.md").read_text()
 
 
 def role_statements(role: str | None = None, effect: str = "Allow") -> list[dict]:
     """Policy statements of the stack's role whose logical id starts with ``role``, or (None)
     of every role."""
-    context = {"account": "123456789012", "region": "eu-west-1", "login_suffix": "0a1b2c3d"}
-    app = build_app(cdk.App(context=context))
-    template = app.synth().get_stack_by_name("TeamAssistant-dev").template
+    app = build_app(cdk.App(context=CONTEXT))
+    template = app.synth().get_stack_by_name("TeamAssistant-unittest").template
     return [
         statement
         for resource in template["Resources"].values()

@@ -34,9 +34,7 @@ def _text(result: dict) -> str:
     return "\n".join(block["text"] for block in result.get("content", []) if "text" in block)
 
 
-def _intervenes(make_client: Callable[[], Any], guardrail_id: str | None, text: str) -> bool:
-    if not guardrail_id:
-        raise ValueError("GUARDRAIL_ID is not set")
+def _intervenes(make_client: Callable[[], Any], guardrail_id: str, text: str) -> bool:
     answer = make_client().apply_guardrail(
         guardrailIdentifier=guardrail_id,
         guardrailVersion="DRAFT",
@@ -46,9 +44,7 @@ def _intervenes(make_client: Callable[[], Any], guardrail_id: str | None, text: 
     return answer.get("action") != "NONE"
 
 
-def message_outcome(
-    make_client: Callable[[], Any], guardrail_id: str | None, text: str
-) -> str | None:
+def message_outcome(make_client: Callable[[], Any], guardrail_id: str, text: str) -> str | None:
     """None when the guardrail lets the user's message through; otherwise REFUSED_MESSAGE,
     or UNCHECKED_MESSAGE when the guardrail could not be asked."""
     try:
@@ -61,7 +57,7 @@ def message_outcome(
     return message
 
 
-def guard_hook(make_client: Callable[[], Any], guardrail_id: str | None):
+def guard_hook(make_client: Callable[[], Any], guardrail_id: str):
     """The AfterToolCallEvent callback that checks the results of GUARDED_TOOLS.
 
     A call that a hook cancelled before the tool ran is not checked: its result is the
@@ -72,7 +68,7 @@ def guard_hook(make_client: Callable[[], Any], guardrail_id: str | None):
     async def check(event: AfterToolCallEvent) -> None:
         name = event.tool_use["name"]
         text = _text(event.result)
-        if name not in GUARDED_TOOLS or not text or getattr(event, "cancel_message", None):
+        if name not in GUARDED_TOOLS or event.cancel_message:
             return
         try:
             if not await asyncio.to_thread(_intervenes, make_client, guardrail_id, text):

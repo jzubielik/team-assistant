@@ -42,6 +42,11 @@ def guardrail(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _github_provider(monkeypatch):
+    monkeypatch.setenv("GITHUB_PROVIDER", "team-assistant-dev-github")
+
+
+@pytest.fixture(autouse=True)
 def _no_long_term_memory(monkeypatch):
     """No stored preferences, no memory tools and no AWS client unless a test passes its own."""
     from team_assistant import app
@@ -150,6 +155,7 @@ def agent_env(monkeypatch):
     monkeypatch.setenv("MEMORY_ID", "mem-1")
     monkeypatch.setenv("AWS_REGION", "eu-west-1")
     monkeypatch.setenv("MEMORY_GATEWAY_URL", "https://gw-1.gateway.example")
+    monkeypatch.setenv("WEB_URL", "https://d111.cloudfront.net")
 
 
 def collect(stream) -> list:

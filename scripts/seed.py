@@ -29,7 +29,6 @@ import auth  # noqa: E402
 import chat  # noqa: E402
 import memory  # noqa: E402
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from team_assistant.config import NAMESPACES  # noqa: E402
 
 DEFAULT_PATH = Path(__file__).resolve().parent / "seed.toml"

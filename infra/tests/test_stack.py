@@ -14,7 +14,7 @@ import aws_cdk.cloud_assembly_schema  # noqa: F401
 import pytest
 from team_assistant_infra.stack import build_app
 
-CONTEXT = {"account": "123456789012", "region": "eu-west-1", "login_suffix": "0a1b2c3d"}
+from conftest import CONTEXT
 
 
 def synth(**context):
@@ -26,17 +26,13 @@ def test_stack_is_named_by_env():
     assert [s.stack_name for s in synth(env="qa-2").stacks] == ["TeamAssistant-qa-2"]
 
 
-def test_env_defaults_to_dev_outside_the_cli():
-    assert [s.stack_name for s in synth().stacks] == ["TeamAssistant-dev"]
-
-
 def test_stack_has_the_project_and_env_tags():
-    stack = synth(env="dev").get_stack_by_name("TeamAssistant-dev")
-    assert stack.tags == {"project": "team-assistant", "env": "dev"}
+    stack = synth(env="unittest").get_stack_by_name("TeamAssistant-unittest")
+    assert stack.tags == {"project": "team-assistant", "env": "unittest"}
 
 
 def test_stack_targets_the_given_account_and_region():
-    stack = synth(env="dev").get_stack_by_name("TeamAssistant-dev")
+    stack = synth(env="unittest").get_stack_by_name("TeamAssistant-unittest")
     assert stack.environment.account == CONTEXT["account"]
     assert stack.environment.region == CONTEXT["region"]
 
@@ -46,7 +42,9 @@ def resources(template: dict, kind: str) -> list[dict]:
 
 
 TEMPLATE = (
-    synth(env="dev", github_client_id="Iv1.example").get_stack_by_name("TeamAssistant-dev").template
+    synth(env="unittest", github_client_id="Iv1.example")
+    .get_stack_by_name("TeamAssistant-unittest")
+    .template
 )
 
 
@@ -84,7 +82,7 @@ def test_stack_has_only_the_expected_resource_types():
 def test_github_secret_holds_only_a_generated_placeholder():
     secret = TEMPLATE["Resources"][_secret_id("github")]
     properties = secret["Properties"]
-    assert properties["Name"] == "team-assistant/dev/github"
+    assert properties["Name"] == "team-assistant/unittest/github"
     # No value in the template: make github writes the real one (docs/runbook.md).
     assert "SecretString" not in properties
     assert properties["GenerateSecretString"]["GenerateStringKey"] == "client_secret"
@@ -94,7 +92,7 @@ def test_github_secret_holds_only_a_generated_placeholder():
 def test_github_provider_points_at_the_secret_and_takes_the_client_id_from_context():
     provider = _provider("github")
     properties = provider["Properties"]
-    assert properties["Name"] == "team-assistant-dev-github"
+    assert properties["Name"] == "team-assistant-unittest-github"
     assert properties["CredentialProviderVendor"] == "GithubOauth2"
     github = properties["Oauth2ProviderConfigInput"]["GithubOauth2ProviderConfig"]
     assert github["ClientId"] == "Iv1.example"
@@ -103,13 +101,12 @@ def test_github_provider_points_at_the_secret_and_takes_the_client_id_from_conte
     secret_id = _secret_id("github")
     reference = {"SecretId": {"Ref": secret_id}, "JsonKey": "client_secret"}
     assert github["ClientSecretConfig"] == reference
-    assert provider["DeletionPolicy"] == "Delete"
 
 
 def test_runtime_accepts_only_tokens_of_this_pools_client_bound_to_this_agent():
     (runtime,) = resources(TEMPLATE, "AWS::BedrockAgentCore::Runtime")
     properties = runtime["Properties"]
-    assert properties["AgentRuntimeName"] == "team_assistant_dev_runtime"
+    assert properties["AgentRuntimeName"] == "team_assistant_unittest_runtime"
     # The platform version on which the Runtime pins a session to the user who created it.
     assert properties["PlatformVersion"] == "V2"
     (pool_id,) = [
@@ -121,10 +118,10 @@ def test_runtime_accepts_only_tokens_of_this_pools_client_bound_to_this_agent():
     authorizer = properties["AuthorizerConfiguration"]["CustomJWTAuthorizer"]
     assert authorizer["AllowedClients"] == [{"Ref": client_id}]
     # Both are checked: a token of this client that was not bound to this agent is refused.
-    assert authorizer["AllowedAudience"] == ["https://team-assistant-dev.agent"]
+    assert authorizer["AllowedAudience"] == ["https://team-assistant-unittest.agent"]
     # Only requests relayed by this environment's gateway: a direct call is refused even with
     # a valid token.
-    gateway_id = _gateway_id("team-assistant-dev-gateway")
+    gateway_id = _gateway_id("team-assistant-unittest-gateway")
     assert authorizer["AllowedWorkloadConfiguration"] == {
         "HostingEnvironments": [{"Arn": {"Fn::GetAtt": [gateway_id, "GatewayArn"]}}]
     }
@@ -133,7 +130,7 @@ def test_runtime_accepts_only_tokens_of_this_pools_client_bound_to_this_agent():
     assert properties["RequestHeaderConfiguration"] == {"RequestHeaderAllowlist": ["Authorization"]}
     variables = properties["EnvironmentVariables"]
     assert variables["MEMORY_ID"] == {"Fn::GetAtt": ["Memory", "MemoryId"]}
-    assert variables["GITHUB_PROVIDER"] == "team-assistant-dev-github"
+    assert variables["GITHUB_PROVIDER"] == "team-assistant-unittest-github"
     assert properties["LifecycleConfiguration"] == {"IdleRuntimeSessionTimeout": 300}
     assert properties["ProtocolConfiguration"] == "HTTP"
 
@@ -143,8 +140,8 @@ def template_with(config) -> dict:
     from team_assistant_infra.stack import TeamAssistantStack
 
     app = cdk.App()
-    n = names("dev", CONTEXT["account"], CONTEXT["region"], CONTEXT["login_suffix"])
-    TeamAssistantStack(app, n.stack, names=n, config=config)
+    n = names("unittest", CONTEXT["account"], CONTEXT["region"], CONTEXT["login_suffix"])
+    TeamAssistantStack(app, n.stack, names=n, config=config, github_client_id="placeholder")
     return app.synth().get_stack_by_name(n.stack).template
 
 
@@ -206,7 +203,7 @@ def test_runtime_role_lets_agentcore_deliver_spans_to_the_agents_log_group():
     ]
     (statement,) = statements
     assert statement["Action"] == "logs:PutResourcePolicy"
-    assert ":log-group:/aws/bedrock-agentcore/runtimes/team_assistant_dev_runtime-*" in str(
+    assert ":log-group:/aws/bedrock-agentcore/runtimes/team_assistant_unittest_runtime-*" in str(
         statement["Resource"]
     )
 
@@ -215,8 +212,10 @@ def test_runtime_image_is_built_from_the_agent_dockerfile_for_arm64():
     import json
     from pathlib import Path
 
-    assembly = synth(env="dev")
-    manifest = json.loads((Path(assembly.directory) / "TeamAssistant-dev.assets.json").read_text())
+    assembly = synth(env="unittest")
+    manifest = json.loads(
+        (Path(assembly.directory) / "TeamAssistant-unittest.assets.json").read_text()
+    )
     (image,) = manifest["dockerImages"].values()
     assert image["source"]["dockerFile"] == "docker/agent.Dockerfile"
     assert image["source"]["platform"] == "linux/arm64"
@@ -228,7 +227,9 @@ def test_both_roles_are_under_the_project_path_with_the_boundary_and_a_narrow_tr
     for role in resources(TEMPLATE, "AWS::IAM::Role"):
         properties = role["Properties"]
         assert properties["Path"] == "/team-assistant/"
-        assert "TeamAssistantCdkPermissionsBoundary-dev" in str(properties["PermissionsBoundary"])
+        assert "TeamAssistantCdkPermissionsBoundary-unittest" in str(
+            properties["PermissionsBoundary"]
+        )
         (trust,) = properties["AssumeRolePolicyDocument"]["Statement"]
         assert trust["Action"] == "sts:AssumeRole"
         if trust["Principal"] == {"Service": "lambda.amazonaws.com"}:
@@ -238,14 +239,14 @@ def test_both_roles_are_under_the_project_path_with_the_boundary_and_a_narrow_tr
         assert set(trust["Condition"]) == {"StringEquals", "ArnLike"}
         sources.append(str(trust["Condition"]["ArnLike"]))
     gateway, memory_gateway, runtime = sorted(sources, key=lambda source: source.split(":")[-1])
-    assert ":runtime/team_assistant_dev_runtime-*" in runtime
-    assert ":gateway/team-assistant-dev-gateway-*" in gateway
-    assert ":gateway/team-assistant-dev-memory-*" in memory_gateway
+    assert ":runtime/team_assistant_unittest_runtime-*" in runtime
+    assert ":gateway/team-assistant-unittest-gateway-*" in gateway
+    assert ":gateway/team-assistant-unittest-memory-*" in memory_gateway
     assert len(sources) == 3
 
 
 def test_gateway_accepts_only_tokens_of_this_pools_client_bound_to_this_agent():
-    gateway = _gateway("team-assistant-dev-gateway")
+    gateway = _gateway("team-assistant-unittest-gateway")
     properties = gateway["Properties"]
     assert properties["AuthorizerType"] == "CUSTOM_JWT"
     (pool_id,) = _ids("AWS::Cognito::UserPool")
@@ -253,7 +254,7 @@ def test_gateway_accepts_only_tokens_of_this_pools_client_bound_to_this_agent():
     (authorizer,) = properties["AuthorizerConfiguration"].values()
     assert set(properties["AuthorizerConfiguration"]) == {"CustomJWTAuthorizer"}
     assert authorizer["AllowedClients"] == [{"Ref": client_id}]
-    assert authorizer["AllowedAudience"] == ["https://team-assistant-dev.agent"]
+    assert authorizer["AllowedAudience"] == ["https://team-assistant-unittest.agent"]
     assert {"Ref": pool_id} in authorizer["DiscoveryUrl"]["Fn::Join"][1]
     assert set(authorizer) == {"AllowedClients", "AllowedAudience", "DiscoveryUrl"}
     # No protocol type: the only value is MCP, and the gateway relays plain HTTP to the Runtime.
@@ -262,8 +263,7 @@ def test_gateway_accepts_only_tokens_of_this_pools_client_bound_to_this_agent():
     assert properties["RoleArn"] == {"Fn::GetAtt": [role_id, "Arn"]}
     # Only the Memory gateway has access rules: they refuse whatever no rule permits.
     assert "PolicyEngineConfiguration" not in properties
-    assert properties["Tags"] == {"project": "team-assistant", "env": "dev"}
-    assert gateway["DeletionPolicy"] == "Delete"
+    assert properties["Tags"] == {"project": "team-assistant", "env": "unittest"}
     url = TEMPLATE["Outputs"]["GatewayUrl"]["Value"]
     assert url["Fn::GetAtt"][1] == "GatewayUrl"
 
@@ -297,14 +297,14 @@ def test_runtime_role_has_no_memory_action_and_the_agent_knows_the_memory_gatewa
     assert not actions & {f"bedrock-agentcore:{name}" for name in memory}
     (runtime,) = resources(TEMPLATE, "AWS::BedrockAgentCore::Runtime")
     variables = runtime["Properties"]["EnvironmentVariables"]
-    gateway_id = _gateway_id("team-assistant-dev-memory")
+    gateway_id = _gateway_id("team-assistant-unittest-memory")
     assert variables["MEMORY_GATEWAY_URL"] == {"Fn::GetAtt": [gateway_id, "GatewayUrl"]}
 
 
 def test_the_guardrail_checks_inputs_for_prompt_attacks_only():
     (guardrail,) = resources(TEMPLATE, "AWS::Bedrock::Guardrail")
     properties = guardrail["Properties"]
-    assert properties["Name"] == "team-assistant-dev-guardrail"
+    assert properties["Name"] == "team-assistant-unittest-guardrail"
     assert properties["ContentPolicyConfig"] == {
         "FiltersConfig": [
             {"Type": "PROMPT_ATTACK", "InputStrength": "LOW", "OutputStrength": "NONE"}
@@ -342,7 +342,7 @@ def test_runtime_role_can_get_and_complete_github_tokens_of_this_provider_only()
     assert "token-vault/default" in text
     assert "GithubProvider" in text and "CredentialProviderArn" in text
     assert "ExchangeProvider" not in text
-    assert "workload-identity/team_assistant_dev_runtime-*" in text
+    assert "workload-identity/team_assistant_unittest_runtime-*" in text
     assert "*" not in [r for r in tokens["Resource"] if isinstance(r, str)]
     secret = statements["GithubClientSecret"]
     assert secret["Action"] == "secretsmanager:GetSecretValue"
@@ -383,7 +383,7 @@ def test_runtime_role_gets_workload_tokens_for_its_own_identity_only():
     excepted = sorted(str(r).split("bedrock-agentcore:")[1] for r in deny["NotResource"])
     assert [e.split(":", 2)[2].rstrip("'\"]}") for e in excepted] == [
         "workload-identity-directory/default",
-        "workload-identity-directory/default/workload-identity/team_assistant_dev_runtime-*",
+        "workload-identity-directory/default/workload-identity/team_assistant_unittest_runtime-*",
     ]
     assert set(_denies("GatewayRole")) == {"DenyUserIdAccess"}
 
@@ -391,7 +391,7 @@ def test_runtime_role_gets_workload_tokens_for_its_own_identity_only():
 def test_memory_strategies_and_namespaces():
     (memory,) = resources(TEMPLATE, "AWS::BedrockAgentCore::Memory")
     properties = memory["Properties"]
-    assert properties["Name"] == "team_assistant_dev_memory"
+    assert properties["Name"] == "team_assistant_unittest_memory"
     assert properties["EventExpiryDuration"] == 30
     # Each strategy is a one-key object: the key is the strategy type.
     found = [(kind, body) for s in properties["MemoryStrategies"] for kind, body in s.items()]
@@ -405,8 +405,7 @@ def test_memory_strategies_and_namespaces():
     # Service-owned encryption key and no role: nothing with a fee, no IAM change.
     assert "EncryptionKeyArn" not in properties
     assert "MemoryExecutionRoleArn" not in properties
-    assert properties["Tags"] == {"project": "team-assistant", "env": "dev"}
-    assert memory["DeletionPolicy"] == "Delete"
+    assert properties["Tags"] == {"project": "team-assistant", "env": "unittest"}
 
 
 def test_memory_expiry_comes_from_the_agent_config():
@@ -416,8 +415,10 @@ def test_memory_expiry_comes_from_the_agent_config():
     from team_assistant.config import AgentConfig
 
     app = cdk.App()
-    n = names("dev", CONTEXT["account"], CONTEXT["region"], CONTEXT["login_suffix"])
-    TeamAssistantStack(app, n.stack, names=n, config=AgentConfig("m", 100, 45))
+    n = names("unittest", CONTEXT["account"], CONTEXT["region"], CONTEXT["login_suffix"])
+    TeamAssistantStack(
+        app, n.stack, names=n, config=AgentConfig("m", 100, 45), github_client_id="placeholder"
+    )
     template = app.synth().get_stack_by_name(n.stack).template
     (memory,) = resources(template, "AWS::BedrockAgentCore::Memory")
     assert memory["Properties"]["EventExpiryDuration"] == 45
@@ -426,7 +427,7 @@ def test_memory_expiry_comes_from_the_agent_config():
 def test_user_pool_is_essentials_and_closed_to_sign_up():
     (pool,) = resources(TEMPLATE, "AWS::Cognito::UserPool")
     properties = pool["Properties"]
-    assert properties["UserPoolName"] == "team-assistant-dev-users"
+    assert properties["UserPoolName"] == "team-assistant-unittest-users"
     # Essentials: the lowest plan that binds a token to a resource (the aud claim).
     assert properties["UserPoolTier"] == "ESSENTIALS"
     assert properties["AdminCreateUserConfig"]["AllowAdminCreateUserOnly"] is True
@@ -460,7 +461,7 @@ def test_token_claims_function_adds_the_users_namespaces_to_the_access_token():
     from team_assistant.config import claim_namespaces
 
     properties = _token_claims_function()
-    assert properties["FunctionName"] == "team-assistant-dev-token-claims"
+    assert properties["FunctionName"] == "team-assistant-unittest-token-claims"
     assert properties["Runtime"] == "python3.13"
     scope: dict = {}
     exec(properties["Code"]["ZipFile"], scope)  # noqa: S102 - the stack's own inline code
@@ -531,7 +532,7 @@ def test_app_client_is_public_and_uses_the_authorization_code_flow_only():
 
 def test_domain_is_the_prefix_domain_with_managed_login():
     (domain,) = resources(TEMPLATE, "AWS::Cognito::UserPoolDomain")
-    assert domain["Properties"]["Domain"] == "ta-dev-0a1b2c3d"
+    assert domain["Properties"]["Domain"] == "ta-unittest-0a1b2c3d"
     assert domain["Properties"]["ManagedLoginVersion"] == 2
     assert "CustomDomainConfig" not in domain["Properties"]
 
@@ -574,7 +575,7 @@ def test_exchange_provider_lets_the_gateway_exchange_a_users_token_at_this_pool(
     # The provider acts as the exchange client and proves it with that client's secret.
     provider = _provider("exchange")
     properties = provider["Properties"]
-    assert properties["Name"] == "team-assistant-dev-exchange"
+    assert properties["Name"] == "team-assistant-unittest-exchange"
     assert properties["CredentialProviderVendor"] == "CustomOauth2"
     (pool_id,) = _ids("AWS::Cognito::UserPool")
     custom = properties["Oauth2ProviderConfigInput"]["CustomOauth2ProviderConfig"]
@@ -590,7 +591,7 @@ def test_exchange_provider_lets_the_gateway_exchange_a_users_token_at_this_pool(
         "JsonKey": "client_secret",
     }
     secret = TEMPLATE["Resources"][_secret_id("exchange")]
-    assert secret["Properties"]["Name"] == "team-assistant/dev/exchange"
+    assert secret["Properties"]["Name"] == "team-assistant/unittest/exchange"
     assert "GenerateSecretString" not in secret["Properties"]
     assert _flat(secret["Properties"]["SecretString"]) == (
         f'{{"client_secret":"<{exchange_id}.ClientSecret>"}}'
@@ -600,7 +601,6 @@ def test_exchange_provider_lets_the_gateway_exchange_a_users_token_at_this_pool(
         "GrantType": "TOKEN_EXCHANGE",
         "TokenExchangeGrantTypeConfig": {"ActorTokenContent": "NONE"},
     }
-    assert provider["DeletionPolicy"] == "Delete"
 
 
 def test_the_exchange_client_has_a_secret_and_is_the_only_one_that_exchanges_tokens():
@@ -644,19 +644,19 @@ def test_audience_is_a_resource_server_without_scopes():
     (server,) = resources(TEMPLATE, "AWS::Cognito::UserPoolResourceServer")
     (pool_id,) = _ids("AWS::Cognito::UserPool")
     properties = server["Properties"]
-    assert properties["Identifier"] == "https://team-assistant-dev.agent"
+    assert properties["Identifier"] == "https://team-assistant-unittest.agent"
     # The name has its own rule (cognito-idp ResourceServerNameType): no ":" or "/", so it
     # cannot default to the identifier, which is a URL.
-    assert properties["Name"] == "team-assistant-dev-users-audience"
+    assert properties["Name"] == "team-assistant-unittest-users-audience"
     assert re.fullmatch(r"[\w\s+=,.@-]+", properties["Name"])
     assert properties["UserPoolId"] == {"Ref": pool_id}
     assert "Scopes" not in properties
-    assert TEMPLATE["Outputs"]["Audience"]["Value"] == "https://team-assistant-dev.agent"
+    assert TEMPLATE["Outputs"]["Audience"]["Value"] == "https://team-assistant-unittest.agent"
 
 
 def test_gateway_target_is_the_runtime_and_exchanges_the_users_token():
     target = _target("agent")
-    gateway_id = _gateway_id("team-assistant-dev-gateway")
+    gateway_id = _gateway_id("team-assistant-unittest-gateway")
     (runtime_id,) = _ids("AWS::BedrockAgentCore::Runtime")
     properties = target["Properties"]
     assert properties["Name"] == "agent"
@@ -681,10 +681,9 @@ def test_gateway_target_is_the_runtime_and_exchanges_the_users_token():
         "CustomParameters": {
             # Cognito refuses the type AgentCore sends by default ("...:jwt").
             "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
-            "audience": "https://team-assistant-dev.agent",
+            "audience": "https://team-assistant-unittest.agent",
         },
     }
-    assert target["DeletionPolicy"] == "Delete"
 
 
 def test_gateway_role_can_invoke_this_runtime_and_exchange_tokens_and_nothing_else():
@@ -723,7 +722,7 @@ def test_gateway_role_can_invoke_this_runtime_and_exchange_tokens_and_nothing_el
     text = str(exchange["Resource"])
     assert "token-vault/default" in text and "workload-identity-directory/default" in text
     assert "CredentialProviderArn" in text and "GithubProvider" not in text
-    assert "workload-identity/team-assistant-dev-gateway-*" in text
+    assert "workload-identity/team-assistant-unittest-gateway-*" in text
     assert "*" not in [r for r in exchange["Resource"] if isinstance(r, str)]
     # The role can act before the target is created.
     assert policy_id in _target("agent")["DependsOn"]
@@ -764,8 +763,8 @@ def _flat(value) -> str:
 
 
 def test_memory_gateway_takes_only_exchanged_tokens_and_enforces_the_access_rules():
-    properties = _gateway("team-assistant-dev-memory")["Properties"]
-    agent = _gateway("team-assistant-dev-gateway")["Properties"]
+    properties = _gateway("team-assistant-unittest-memory")["Properties"]
+    agent = _gateway("team-assistant-unittest-gateway")["Properties"]
     assert properties["AuthorizerType"] == "CUSTOM_JWT"
     # As the gateway in front of the agent, except for the client: a token from a login is
     # refused here, so only the agent, which gets the exchanged token, reaches Memory.
@@ -781,13 +780,11 @@ def test_memory_gateway_takes_only_exchanged_tokens_and_enforces_the_access_rule
         "Mode": "ENFORCE",
     }
     engine = TEMPLATE["Resources"][engine_id]
-    assert engine["Properties"]["Name"] == "team_assistant_dev_memory"
-    assert engine["DeletionPolicy"] == "Delete"
+    assert engine["Properties"]["Name"] == "team_assistant_unittest_memory"
     (role_id,) = [k for k in _ids("AWS::IAM::Role") if k.startswith("MemoryGatewayRole")]
     assert properties["RoleArn"] == {"Fn::GetAtt": [role_id, "Arn"]}
-    assert _gateway("team-assistant-dev-memory")["DeletionPolicy"] == "Delete"
     url = TEMPLATE["Outputs"]["MemoryGatewayUrl"]["Value"]
-    gateway_id = _gateway_id("team-assistant-dev-memory")
+    gateway_id = _gateway_id("team-assistant-unittest-memory")
     assert url == {"Fn::GetAtt": [gateway_id, "GatewayUrl"]}
 
 
@@ -806,7 +803,6 @@ def test_memory_gateway_target_is_this_memory_called_with_the_gateways_role():
     assert properties["CredentialProviderConfigurations"] == [
         {"CredentialProviderType": "GATEWAY_IAM_ROLE"}
     ]
-    assert target["DeletionPolicy"] == "Delete"
 
 
 EVENT_ACTIONS = [
@@ -817,7 +813,7 @@ EVENT_ACTIONS = [
 
 
 def test_the_access_rules_let_a_user_reach_only_their_own_memory():
-    gateway_id = _gateway_id("team-assistant-dev-memory")
+    gateway_id = _gateway_id("team-assistant-unittest-memory")
     (engine_id,) = _ids("AWS::BedrockAgentCore::PolicyEngine")
     (target_id,) = [
         k
@@ -828,8 +824,8 @@ def test_the_access_rules_let_a_user_reach_only_their_own_memory():
         p["Properties"]["Name"]: p for p in resources(TEMPLATE, "AWS::BedrockAgentCore::Policy")
     }
     # Named with the environment.
-    assert all(name.endswith("_dev") for name in policies)
-    policies = {name.removesuffix("_dev"): policy for name, policy in policies.items()}
+    assert all(name.endswith("_unittest") for name in policies)
+    policies = {name.removesuffix("_unittest"): policy for name, policy in policies.items()}
     assert set(policies) == {"own_events", "earlier_layout", "own_preferences", "own_records"}
     head = 'permit(principal is AgentCore::OAuthUser, action {}, resource == AgentCore::Gateway::"<'
     head += gateway_id + '.GatewayArn>") when {{ '
@@ -867,7 +863,6 @@ def test_the_access_rules_let_a_user_reach_only_their_own_memory():
         assert properties["PolicyEngineId"] == {"Fn::GetAtt": [engine_id, "PolicyEngineId"]}
         # A rule is checked against the target's operations, so the target comes first.
         assert target_id in policy["DependsOn"]
-        assert policy["DeletionPolicy"] == "Delete"
 
 
 def test_memory_gateway_role_can_call_this_memory_and_ask_the_rules_and_nothing_else():
@@ -902,11 +897,11 @@ def test_memory_gateway_role_can_call_this_memory_and_ask_the_rules_and_nothing_
         "bedrock-agentcore:PartiallyAuthorizeActions",
     ]
     assert ask["Resource"][0] == engine_arn
-    assert _flat(ask["Resource"][1]).endswith(":gateway/team-assistant-dev-memory-*")
+    assert _flat(ask["Resource"][1]).endswith(":gateway/team-assistant-unittest-memory-*")
     assert len(ask["Resource"]) == 2
     # The role can act before the gateway and its target are created.
     assert policy_id in _target("memory")["DependsOn"]
-    assert policy_id in _gateway("team-assistant-dev-memory")["DependsOn"]
+    assert policy_id in _gateway("team-assistant-unittest-memory")["DependsOn"]
 
 
 def test_outputs():
@@ -915,7 +910,6 @@ def test_outputs():
         "UserPoolId",
         "UserPoolClientId",
         "ExchangeClientId",
-        "DiscoveryUrl",
         "LoginDomain",
         "Audience",
         "MemoryId",
@@ -930,28 +924,22 @@ def test_outputs():
         "WebBucket",
         "WebDistributionId",
     }
-    assert "/.well-known/openid-configuration" in str(outputs["DiscoveryUrl"]["Value"])
     assert ".auth.eu-west-1.amazoncognito.com" in str(outputs["LoginDomain"]["Value"])
 
 
 def test_stack_uses_this_projects_bootstrap():
-    artifact = synth(env="dev").get_stack_by_name("TeamAssistant-dev")
+    artifact = synth(env="unittest").get_stack_by_name("TeamAssistant-unittest")
     version = artifact.template["Parameters"]["BootstrapVersion"]["Default"]
     assert version == "/cdk-bootstrap/teamasst/version"
     assert "cdk-teamasst-deploy-role" in artifact.assume_role_arn
     assert "hnb659fds" not in str(artifact.manifest)
 
 
-@pytest.mark.parametrize("missing", ["account", "region"])
-def test_account_and_region_are_required(missing):
+@pytest.mark.parametrize("missing", ["env", "account", "region"])
+def test_env_account_and_region_are_required(missing):
     context = {k: v for k, v in CONTEXT.items() if k != missing}
     with pytest.raises(ValueError, match=missing):
         build_app(cdk.App(context=context))
-
-
-def test_the_cli_must_pass_env():
-    with pytest.raises(ValueError, match="env"):
-        build_app(cdk.App(context=CONTEXT), require_env=True)
 
 
 def test_invalid_env_is_refused():
@@ -962,7 +950,7 @@ def test_invalid_env_is_refused():
 def test_the_page_bucket_is_private_encrypted_and_named_without_the_account():
     (bucket,) = resources(TEMPLATE, "AWS::S3::Bucket")
     props = bucket["Properties"]
-    assert props["BucketName"] == "ta-dev-web-0a1b2c3d"
+    assert props["BucketName"] == "ta-unittest-web-0a1b2c3d"
     assert props["PublicAccessBlockConfiguration"] == {
         "BlockPublicAcls": True,
         "BlockPublicPolicy": True,

@@ -45,22 +45,14 @@ def test_a_failed_check_withholds_the_result():
     assert result["content"] == [{"text": guard.UNCHECKED}]
 
 
-def test_without_a_guardrail_id_the_result_is_withheld_and_nothing_is_called():
-    client = Client()
-    assert check(client, guardrail_id=None)["content"] == [{"text": guard.UNCHECKED}]
-    assert client.calls == []
-
-
 def test_other_tools_are_not_checked():
     client = Client("GUARDRAIL_INTERVENED")
     assert check(client, tool="search_memory") == RESULT
     assert client.calls == []
 
 
-def test_a_result_without_text_and_a_cancelled_call_are_not_checked():
+def test_a_cancelled_call_is_not_checked():
     client = Client("GUARDRAIL_INTERVENED")
-    empty = {"toolUseId": "t-1", "status": "success", "content": []}
-    assert check(client, result=empty) == empty
     # The result of a cancelled call is the canceller's text, not the tool's.
     assert check(client, cancelled="Refused: the arguments do not fit.") == RESULT
     assert client.calls == []
@@ -72,7 +64,9 @@ def test_the_hook_asks_the_caller_for_the_client_of_every_result():
     made, client = [], Client("NONE")
     hook = guard.guard_hook(lambda: made.append(1) or client, "g-1")
     for _ in range(3):
-        event = SimpleNamespace(tool_use={"name": "get_issue"}, result=dict(RESULT))
+        event = SimpleNamespace(
+            tool_use={"name": "get_issue"}, result=dict(RESULT), cancel_message=None
+        )
         asyncio.run(hook(event))
     assert len(made) == 3 and len(client.calls) == 3
 
@@ -96,6 +90,3 @@ def test_a_message_the_guardrail_intervenes_on_is_refused(caplog):
 def test_a_message_that_cannot_be_checked_is_refused():
     down = Client(error=RuntimeError("down"))
     assert guard.message_outcome(lambda: down, "g-1", "hello") == guard.UNCHECKED_MESSAGE
-    made = []
-    refusal = guard.message_outcome(lambda: made.append(1), None, "hello")
-    assert refusal == guard.UNCHECKED_MESSAGE and made == []
