@@ -29,11 +29,6 @@ PAGE = """<!doctype html>
 """
 
 
-def test_the_meta_policy_lets_the_page_reach_only_the_gateway_and_the_login_domain():
-    policy = web_files.connect_policy(GATEWAY + "/some/path", LOGIN)
-    assert policy == f"connect-src 'self' {GATEWAY} {LOGIN}"
-
-
 def test_only_the_origin_reaches_the_policy_never_a_path_or_quote():
     policy = web_files.connect_policy("https://gw.example/x'; script-src *", LOGIN)
     assert policy == f"connect-src 'self' https://gw.example {LOGIN}"

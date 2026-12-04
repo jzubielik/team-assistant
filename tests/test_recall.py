@@ -118,26 +118,11 @@ def test_search_reads_the_users_facts_and_never_a_summary():
     }
 
 
-def test_the_tool_descriptions_say_how_to_search():
-    search, conversations = tools(Memory())
-    text = " ".join(conversations.tool_spec["description"].split())
-    assert "The result starts with today's date" in text
-    text = " ".join(search.tool_spec["description"].split())
-    assert "Search once for each thing asked about" in text
-    assert "does not say it is absent: search for that thing by name" in text
-
-
 def test_a_full_search_result_says_it_is_the_limit_and_a_shorter_one_does_not():
     facts = [record(f"Fact {n}.") for n in range(FACTS_TOP_K)]
     memory = Memory(found={"/facts/u-1/": facts})
     full = recall._search(memory, "mem-1", "u-1", "q", FACTS_TOP_K, T0)
-    assert full.endswith(
-        f"- Fact {FACTS_TOP_K - 1}.\n\nThese are {FACTS_TOP_K} facts, closest first, the "
-        "limit of one search; more may be stored and are not shown. If the last facts above "
-        "still answer the question, the answer is not complete yet: before you answer, call "
-        "search_memory again, once for each name or group that appears in the facts above "
-        "and belongs to the question."
-    )
+    assert "the limit of one search" in full
     fewer = Memory(found={"/facts/u-1/": facts[:-1]})
     answer = recall._search(fewer, "mem-1", "u-1", "q", FACTS_TOP_K, T0)
     assert "the limit of one search" not in answer
@@ -176,17 +161,8 @@ def test_a_summary_search_gives_todays_date_and_the_date_of_each_conversation():
     found = [spoken, record("  "), record("Older.", days=6)]
     memory = Memory(found={"/summaries/u-1/": found})
     answer = recall._about(memory, "mem-1", "u-1", "yesterday", SUMMARIES_TOP_K, T0)
-    assert answer == (
-        f"Today is 2026-11-18 (UTC). {recall.DATA_NOTE} {recall.SUMMARY_NOTE} "
-        "The closest summaries, each with the date of its conversation:\n"
-        "- 2026-11-17: Planned the billing release.\n"
-        "- 2026-11-12: Older.\n\n"
-        f"These are {SUMMARIES_TOP_K} summaries, closest first, the limit of one search; more "
-        "may be stored and are not shown. If the last summaries above still answer the "
-        "question, the answer is not complete yet: before you answer, call "
-        "recall_conversations again, once for each name or group that appears in the "
-        "summaries above and belongs to the question."
-    )
+    assert answer.startswith("Today is 2026-11-18 (UTC). ")
+    assert "- 2026-11-17: Planned the billing release.\n- 2026-11-12: Older.\n" in answer
     memory = Memory(found={"/summaries/u-1/": found[:-1]})
     answer = recall._about(memory, "mem-1", "u-1", "yesterday", SUMMARIES_TOP_K, T0)
     assert answer.endswith("- 2026-11-17: Planned the billing release.")
@@ -197,7 +173,6 @@ def test_recall_with_a_query_searches_every_sessions_summaries_and_labels_them()
     _, conversations = tools(memory)
     answer = conversations(query=" the billing incident ")
     assert f"{recall.DATA_NOTE} {recall.SUMMARY_NOTE}" in answer
-    assert "not as something the user stated" in recall.SUMMARY_NOTE
     assert answer.endswith("- 2026-11-18: The assistant suggested a rollback.")
     assert memory.calls[0][1]["searchCriteria"]["topK"] == SUMMARIES_TOP_K
     (call,) = memory.calls

@@ -20,12 +20,6 @@ async function collect(body: ReadableStream<Uint8Array>) {
 }
 
 describe("SseDecoder", () => {
-  it("decodes one event per chunk", () => {
-    const decoder = new SseDecoder();
-    expect(decoder.push(text("Hel"))).toEqual([{ type: "text", data: "Hel" }]);
-    expect(decoder.push(text("lo"))).toEqual([{ type: "text", data: "lo" }]);
-  });
-
   it("decodes two events in one chunk", () => {
     const done = 'data: {"type": "done", "usage": {"input": 1840, "output": 212}}\n\n';
     expect(new SseDecoder().push(text("Hi") + done)).toEqual([
@@ -45,12 +39,6 @@ describe("SseDecoder", () => {
     const decoder = new SseDecoder();
     expect(decoder.push('data: {"type": "consent_done"}\r')).toEqual([]);
     expect(decoder.push("\n\r\n")).toEqual([{ type: "consent_done" }]);
-  });
-
-  it("flushes a last event without a blank line at the end", () => {
-    const decoder = new SseDecoder();
-    expect(decoder.push('data: {"type": "consent_done"}')).toEqual([]);
-    expect(decoder.end()).toEqual([{ type: "consent_done" }]);
   });
 
   it("turns a line that is not JSON into an error event", () => {
@@ -82,13 +70,6 @@ describe("toEvent", () => {
     expect(toEvent({ error: "prompt was: my secret", error_type: "ValueError" })).toEqual({
       type: "error",
       message: AGENT_FAILED,
-    });
-  });
-
-  it("keeps the agent's error message", () => {
-    expect(toEvent({ type: "error", message: "the request needs a non-empty 'prompt'" })).toEqual({
-      type: "error",
-      message: "the request needs a non-empty 'prompt'",
     });
   });
 

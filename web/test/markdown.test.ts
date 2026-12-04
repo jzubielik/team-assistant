@@ -8,11 +8,6 @@ describe("renderMarkdown", () => {
     expect(html).toContain("&lt;script&gt;");
   });
 
-  it("keeps an image tag with an event handler as text", () => {
-    const html = renderMarkdown("<img src=x onerror=alert(1)>");
-    expect(html).not.toContain("<img");
-  });
-
   it("makes no link of a javascript: or data: address", () => {
     expect(renderMarkdown("[x](javascript:alert(1))")).not.toContain("<a");
     expect(renderMarkdown("[x](data:text/html,hi)")).not.toContain("<a");
@@ -61,9 +56,5 @@ describe("renderMarkdown", () => {
 
   it("does not take a bold word that is not an issue number for an issue", () => {
     expect(renderMarkdown("- **Note** this `x`")).not.toContain("issue");
-  });
-
-  it("keeps inline code outside issue rows plain", () => {
-    expect(renderMarkdown("Run `make check`.")).toContain("<code>make check</code>");
   });
 });

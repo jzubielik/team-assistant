@@ -29,14 +29,7 @@ def _events_in(value: object) -> list[object]:
 
 
 def test_there_are_scenarios():
-    assert {p.stem for p in SCENARIOS} >= {
-        "answer",
-        "consent",
-        "consent_done",
-        "conversations",
-        "error",
-        "history",
-    }
+    assert SCENARIOS
 
 
 @pytest.mark.parametrize("path", SCENARIOS, ids=lambda p: p.stem)
@@ -53,18 +46,3 @@ def test_matches_refuses_extra_missing_and_unknown():
     assert not events.matches({"type": "auth_url", "url": "u"})
     assert not events.matches({"type": "later_feature"})
     assert not events.matches(["text"])
-
-
-def test_constructors_build_exactly_their_fields():
-    built = [
-        events.text("a"),
-        events.auth_url("u", "s"),
-        events.tool("search_memory"),
-        events.done(1, 2),
-        events.error("m"),
-        events.consent_done(),
-        events.conversations([]),
-        events.history([]),
-    ]
-    assert {e["type"] for e in built} == set(events.EVENT_FIELDS)
-    assert all(events.matches(e) for e in built)

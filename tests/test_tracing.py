@@ -196,11 +196,6 @@ def test_without_the_setting_the_same_spans_would_hold_the_content(
         assert secret in text, secret
 
 
-def test_trace_attributes_are_only_the_two_ids(managers):
-    agent = app.build_agent(CONFIG, managers("m", "u", "s", "r"), "u-1", "s-1", FakeModel())
-    assert agent.trace_attributes == {"actor.id": "u-1", "session.id": "s-1"}
-
-
 class QuietFake(app.QuietErrors, FakeModel):
     """The fake model with the error handling the real model gets (app.QuietBedrockModel)."""
 

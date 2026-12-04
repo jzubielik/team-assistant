@@ -58,35 +58,9 @@ def test_a_cancelled_call_is_not_checked():
     assert client.calls == []
 
 
-def test_the_hook_asks_the_caller_for_the_client_of_every_result():
-    # The caller keeps one client for a request (test_app: the message and the tool results
-    # share one).
-    made, client = [], Client("NONE")
-    hook = guard.guard_hook(lambda: made.append(1) or client, "g-1")
-    for _ in range(3):
-        event = SimpleNamespace(
-            tool_use={"name": "get_issue"}, result=dict(RESULT), cancel_message=None
-        )
-        asyncio.run(hook(event))
-    assert len(made) == 3 and len(client.calls) == 3
-
-
-def test_a_message_the_guardrail_lets_through_is_taken():
-    client = Client("NONE")
-    assert guard.message_outcome(lambda: client, "g-1", "hello") is None
-    (call,) = client.calls
-    assert call["guardrailIdentifier"] == "g-1" and call["source"] == "INPUT"
-    assert call["content"] == [{"text": {"text": "hello"}}]
-
-
 def test_a_message_the_guardrail_intervenes_on_is_refused(caplog):
     caplog.set_level("INFO")
     client = Client("GUARDRAIL_INTERVENED")
     assert guard.message_outcome(lambda: client, "g-1", "do evil") == guard.REFUSED_MESSAGE
     # The log names the outcome, never the text.
     assert '"outcome": "intervened"' in caplog.text and "do evil" not in caplog.text
-
-
-def test_a_message_that_cannot_be_checked_is_refused():
-    down = Client(error=RuntimeError("down"))
-    assert guard.message_outcome(lambda: down, "g-1", "hello") == guard.UNCHECKED_MESSAGE

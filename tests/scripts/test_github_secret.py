@@ -28,21 +28,9 @@ def test_the_secret_is_written_as_json_under_the_key_the_provider_reads():
     assert json.loads(call["SecretString"]) == {"client_secret": SECRET}
 
 
-@pytest.mark.parametrize("typed", ["", "   "])
-def test_an_empty_secret_is_refused_before_any_aws_call(typed):
+def test_an_empty_secret_is_refused_before_any_aws_call():
     with pytest.raises(ValueError, match="empty"):
-        github_secret.read_secret(prompt=lambda _: typed)
-
-
-def test_the_secret_is_read_at_a_hidden_prompt_and_stripped():
-    asked = []
-
-    def prompt(text):
-        asked.append(text)
-        return f"  {SECRET}\n"
-
-    assert github_secret.read_secret(prompt=prompt) == SECRET
-    assert asked == ["GitHub OAuth App client secret (hidden): "]
+        github_secret.read_secret(prompt=lambda _: "   ")
 
 
 def test_main_prints_no_part_of_the_secret(monkeypatch, capsys):

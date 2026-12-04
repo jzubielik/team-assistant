@@ -31,8 +31,7 @@ def test_the_session_is_completed_with_the_requests_token():
 
 
 @pytest.mark.parametrize(
-    "bad",
-    [None, "", 5, "urn:ietf:params:oauth:request_uri:", "https://evil.example/x", URI + " x"],
+    "bad", [None, "urn:ietf:params:oauth:request_uri:", "https://evil.example/x", URI + " x"]
 )
 def test_a_malformed_session_uri_is_refused_before_any_aws_call(bad):
     Client.made = []

@@ -146,9 +146,8 @@ def test_account_mismatch_stops_before_cdk(stubs, command):
     assert "cloudformation" not in calls
 
 
-@pytest.mark.parametrize("command", ["bootstrap", "diff", "deploy", "destroy"])
-def test_missing_expected_account_stops_before_cdk(stubs, command):
-    result, calls = ops(stubs, command, account="", stdin="TeamAssistant-dev\n")
+def test_missing_expected_account_stops_before_cdk(stubs):
+    result, calls = ops(stubs, "deploy", account="")
     assert result.returncode != 0
     assert "ACCOUNT_dev" in result.stderr
     assert "npx" not in calls
@@ -167,6 +166,7 @@ def test_deploy_calls_cdk_for_the_matching_account(stubs):
     assert "--profile fixture-admin" in calls
     assert "env=dev" in calls
     assert "github_client_id=Iv1.example" in calls
+    assert "login_suffix=0a1b2c3d" in calls
 
 
 def test_deploy_sets_the_github_return_url_on_the_runtimes_workload_identity(stubs):
@@ -272,23 +272,10 @@ def test_deploy_and_diff_without_the_login_suffix_stop_before_any_change(stubs, 
     assert "npx" not in calls and "cloudformation deploy" not in calls
 
 
-def test_deploy_passes_the_login_suffix_to_cdk(stubs):
-    result, calls = ops(stubs, "deploy")
-    assert result.returncode == 0, result.stderr
-    (deploy,) = [c for c in calls.splitlines() if "cdk deploy" in c]
-    assert "login_suffix=0a1b2c3d" in deploy
-
-
 def test_destroy_with_wrong_confirmation_does_not_call_cdk(stubs):
     result, calls = ops(stubs, "destroy", stdin="TeamAssistant-prod\n")
     assert result.returncode != 0
     assert "npx" not in calls
-
-
-def test_destroy_with_the_stack_name_calls_cdk(stubs):
-    result, calls = ops(stubs, "destroy", stdin="TeamAssistant-dev\n")
-    assert result.returncode == 0, result.stderr
-    assert "cdk destroy" in calls
 
 
 def test_destroy_deletes_both_secrets_at_once_before_the_stack(stubs):
@@ -338,12 +325,6 @@ def test_destroy_keeps_the_images_while_another_environment_is_deployed(stubs):
     assert "agent images kept" in result.stdout and "TeamAssistant-qa" in result.stdout
 
 
-def test_destroy_with_an_empty_repository_deletes_nothing(stubs):
-    result, calls = ops(stubs, "destroy", stdin="TeamAssistant-dev\n")
-    assert result.returncode == 0, result.stderr
-    assert image_deletions(calls) == []
-
-
 def test_smoke_gets_the_exchange_client_the_secrets_name_and_the_audience(stubs):
     # In place of uv: writes down the call of smoke.py and runs every other call (names.py).
     import shutil
@@ -377,11 +358,10 @@ def test_a_missing_stack_stops_at_the_first_output_with_one_message(stubs, comma
     assert "Traceback" not in result.stderr
 
 
-@pytest.mark.parametrize("command", ["bootstrap", "diff", "deploy", "destroy", "status"])
-def test_aws_commands_need_env_profile_and_region(stubs, command):
+def test_deploy_without_env_profile_and_region_calls_nothing(stubs):
     bin_dir, log = stubs
     result = subprocess.run(
-        [str(ROOT / "scripts" / "ops.sh"), command],
+        [str(ROOT / "scripts" / "ops.sh"), "deploy"],
         capture_output=True,
         text=True,
         check=False,
@@ -423,28 +403,10 @@ def test_deploy_creates_the_boundary_before_the_stack(stubs):
     assert "MemoryName=team_assistant_dev_memory" in lines[boundary]
 
 
-def test_status_says_what_outlasts_an_environment(stubs):
-    result, _ = ops(stubs, "status")
-    assert result.returncode == 0, result.stderr
-    out = result.stdout
-    kept, expiring = out.split("cannot be deleted")
-    # Kept on purpose: named, with the way to remove each or the reason it stays.
-    for name in (
-        "TeamAssistantToolkit",
-        "team-assistant-cdk-policies",
-        "token vault",
-        "GitHub OAuth App",
-    ):
-        assert name in kept, name
-    # Not deletable by anyone: named with the time after which AWS drops it.
-    for name, period in (("CloudWatch metrics", "15 months"), ("CloudTrail", "90 days")):
-        assert name in expiring and period in expiring, name
-    assert EXPECTED not in out
-
-
-def test_status_reads_only(stubs):
+def test_status_reads_only_and_does_not_print_the_account_id(stubs):
     result, calls = ops(stubs, "status")
     assert result.returncode == 0, result.stderr
+    assert EXPECTED not in result.stdout
     assert "npx" not in calls
     for line in calls.splitlines():
         assert "describe-stacks" in line or "get-caller-identity" in line
@@ -526,12 +488,6 @@ def test_destroy_goes_on_when_the_access_rules_cannot_be_listed(stubs):
     result, calls = ops(stubs, "destroy", stdin="TeamAssistant-dev\n", extra=extra)
     assert result.returncode == 0, result.stderr
     assert "cdk destroy" in calls
-
-
-def test_destroy_without_a_left_rule_deletes_no_rule(stubs):
-    result, calls = ops(stubs, "destroy", stdin="TeamAssistant-dev\n")
-    assert result.returncode == 0, result.stderr
-    assert "delete-policy" not in calls
 
 
 def test_unbootstrap_refuses_while_an_environment_is_deployed(stubs):

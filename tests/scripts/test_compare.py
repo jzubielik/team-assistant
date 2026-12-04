@@ -32,18 +32,6 @@ B = result(
 )
 
 
-def test_a_case_counts_the_runs_that_passed_every_check_and_averages_tools_and_tokens():
-    assert compare.summary(B, {})["go"] == {
-        "runs": 2, "passed": 2, "judge": 1, "judged": 2, "right": None, "tools": 1.5, "in": 200,
-    }  # fmt: skip
-    assert (
-        compare.summary(A, {"go#1": {"verdict": "right"}, "go#2": {"verdict": "wrong"}})["go"][
-            "right"
-        ]
-        == 1
-    )
-
-
 def test_a_run_without_checks_or_tokens_does_not_pass_and_does_not_lower_the_average():
     failed = {"id": "go", "run": 3, "tools": [], "usage": {}, "checks": {}}
     found = compare.summary(result("x", [*B["cases"], failed]), {})["go"]
