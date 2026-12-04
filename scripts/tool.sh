@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# Run one runner tool (gitleaks, trufflehog, actionlint, zizmor, hadolint, ...) in the
-# repository root; used by the git hooks and scripts/gitleaks.sh, scripts/scan.sh.
+# Run one runner tool in the repository root.
 #   scripts/tool.sh [--mount <host dir>] <tool> [args...]
-# Where it runs: NATIVE=1 forces the host's tool; otherwise the runner image if it is built
-# (make runner), else the host's tool if on PATH. --mount makes a directory outside the
-# repository visible in the container at the same path.
+# NATIVE=1 forces the host's tool. --mount makes a directory outside the repository visible in
+# the container at the same path.
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 cd "$root"

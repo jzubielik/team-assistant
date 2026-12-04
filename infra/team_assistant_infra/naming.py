@@ -1,57 +1,6 @@
-"""Every physical name of team-assistant, in one place.
+"""Every physical name: ``team-assistant-<env>-<component>``, adapted to each service's rules.
 
-Convention: ``team-assistant-<env>-<component>``, adapted where the service forbids hyphens or
-limits the length. Each constraint was read from aws-cdk-lib 2.275.0 (construct validation)
-or, where CDK does not validate, from the AWS API model in botocore 1.44.2:
-
-- Stack TeamAssistant-<env>: ^[A-Za-z][A-Za-z0-9-]*$, <= 128 (core/lib/stack.js).
-- Runtime team_assistant_<env with - as _>_runtime: ^[a-zA-Z][a-zA-Z0-9_]{0,47}$
-  (aws-bedrockagentcore/lib/runtime/runtime.js).
-- Memory team_assistant_<env with - as _>_memory: ^[a-zA-Z][a-zA-Z0-9_]{0,47}$
-  (aws-bedrockagentcore/lib/memory/memory.js).
-- User pool team-assistant-<env>-users: [\\w\\s+=,.@-]+, 1..128 (cognito-idp UserPoolNameType).
-- Prefix domain ta-<env>-<login suffix>: ^[a-z0-9](?:[a-z0-9\\-]{0,61}[a-z0-9])?$, 1..63
-  (cognito-idp DomainType). A prefix must be unique in the region across all of AWS. The
-  suffix (eight random hexadecimal characters, LOGIN_SUFFIX_<env> in local.mk) makes it so
-  without the account id, which the browser would otherwise show in the login address.
-- GitHub credential provider team-assistant-<env>-github: [a-zA-Z0-9\\-_]+, 1..128
-  (bedrock-agentcore-control CredentialProviderName).
-- Exchange credential provider team-assistant-<env>-exchange and its client secret
-  team-assistant/<env>/exchange: the same rules as the GitHub provider and secret.
-- GitHub client secret team-assistant/<env>/github: letters, digits and /_+=.@-, <= 512, not
-  ending in "-" and six characters (CloudFormation reference, AWS::SecretsManager::Secret).
-- Gateway team-assistant-<env>-gateway: ^([0-9a-zA-Z][-]?){1,48}$, so no two hyphens in a row
-  (CloudFormation resource schema, AWS::BedrockAgentCore::Gateway, Name); 38 characters at the
-  longest environment name.
-- Memory gateway team-assistant-<env>-memory: the gateway's rule; 37 characters at the longest
-  environment name.
-- Policy engine team_assistant_<env with - as _>_memory: ^[A-Za-z][A-Za-z0-9_]*$, <= 48
-  (CloudFormation resource schema, AWS::BedrockAgentCore::PolicyEngine, Name).
-- Token claims function team-assistant-<env>-token-claims: [a-zA-Z0-9-_]+, <= 64 (lambda
-  CreateFunction FunctionName).
-- Web page bucket ta-<env>-web-<login suffix>: 3..63 lowercase letters, digits and hyphens,
-  unique across all of AWS (S3 bucket naming rules); the login suffix keeps it unique without
-  the account id. 23 characters at the longest environment name.
-- Token audience https://team-assistant-<env>.agent: [\\x21\\x23-\\x5B\\x5D-\\x7E]+, 1..256
-  (cognito-idp ResourceServerIdentifierType). A URL because Cognito binds a token only to a
-  URL-formatted resource; nothing is served at it.
-
-CDK bootstrap of this project (docs/adr/0001), shared by every environment of an account:
-
-- Qualifier teamasst: [A-Za-z0-9_-]{1,10} in the CLI's bootstrap template; lowercase
-  alphanumerics here because it is part of the assets bucket name.
-- Toolkit stack TeamAssistantToolkit, policies stack team-assistant-cdk-policies.
-- Managed policies TeamAssistantCdkExecution, TeamAssistantCdkExecutionRoles,
-  TeamAssistantCdkExecutionGateway, TeamAssistantCdkExecutionWeb,
-  TeamAssistantCdkExecutionGuardrail, TeamAssistantCdkExecutionMemoryGateway
-  (several: a managed policy
-  holds at most 6144 characters)
-  and TeamAssistantCdkPermissionsBoundary-<env>: [\\w+=,.@-]+, <= 128 (iam CreatePolicy
-  policyNameType).
-- Boundary stack team-assistant-<env>-boundary; role path /team-assistant/.
-
-Environment names are lowercase alphanumerics with single inner hyphens, at most 15
-characters: 15 keeps the Runtime and Memory names (the tightest limit, 48) at 38 characters.
+An environment name has at most 15 characters: the Runtime and Memory names (limit 48) stay valid.
 """
 
 from __future__ import annotations
@@ -82,7 +31,8 @@ GATEWAY_TARGET = "agent"
 _ENV = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
 _ENV_MAX = 15
 _ACCOUNT = re.compile(r"[0-9]{12}")
-# Made once per environment by the operator: openssl rand -hex 4.
+# Keeps the login domain and the bucket name unique without the account id, which the browser
+# would otherwise show in the login address.
 _LOGIN_SUFFIX = re.compile(r"[0-9a-f]{8}")
 
 
@@ -93,9 +43,8 @@ def validate_env(env: str) -> str:
             f"invalid ENV '{env}': lowercase letters and digits with single inner hyphens, "
             f"starting with a letter, at most {_ENV_MAX} characters (e.g. dev, qa-2)"
         )
-    # Permissions name the gateways as team-assistant-<env>-gateway-* and
-    # team-assistant-<env>-memory-*. A gateway of an environment "<env>-gateway-x" or
-    # "<env>-memory" would match such a pattern of environment "<env>".
+    # Permissions name the gateways as team-assistant-<env>-gateway-* and -memory-*: a gateway
+    # of an environment "<env>-gateway-x" would match the pattern of environment "<env>".
     for part in ("gateway", "memory"):
         if part in env.split("-"):
             raise ValueError(

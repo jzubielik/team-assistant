@@ -1,9 +1,4 @@
-"""What the agent's spans carry: who asked and in which session, and no message content.
-
-The spans are the ones Strands creates (agent, event loop cycle, model call, tool call). On the
-Runtime, ADOT exports them; here they are collected in memory. The redaction setting is the
-value the Runtime gets in its environment (infra/team_assistant_infra/stack.py).
-"""
+"""What the agent's spans carry: who asked and in which session, and no message content."""
 
 from __future__ import annotations
 
@@ -127,7 +122,6 @@ def test_arguments_of_a_wrong_type_stay_out_of_spans_and_the_tool_does_not_run(
     spans = traced(monkeypatch, REDACT, context, managers, model, tools=[count_things])
     assert not ran
     assert TOOL_INPUT not in everything_in(spans)
-    # The model is told why, in a fixed text.
     assert "Refused: the arguments do not fit" in str(model.calls[-1]["messages"])
 
 

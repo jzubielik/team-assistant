@@ -2,11 +2,9 @@
 
     python scripts/user.py --profile <profile> --region <region> --user-pool-id <id> <username>
 
-The password is read twice from a hidden prompt. It is never a command-line argument or an
-environment variable, so it does not appear in the process list or in shell history. An
-empty answer makes a random password, printed once (for test users). No message is sent to
-the user (the pool has no e-mail or SMS configuration): the operator tells the user the
-password.
+The password is never a command-line argument or an environment variable, so it does not
+appear in the process list or in shell history. An empty answer makes a random password,
+printed once. No message is sent to the user: the pool has no e-mail or SMS configuration.
 """
 
 from __future__ import annotations

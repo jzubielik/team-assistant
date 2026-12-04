@@ -1,8 +1,4 @@
-"""memory.RestoringSessionManager: a stored conversation is read back or the request fails.
-
-The real session manager and a real Strands agent run against a Memory kept in a list. The
-Memory can be told to answer one kind of read wrongly: with nothing, or with an error.
-"""
+"""memory.RestoringSessionManager: a stored conversation is read back or the request fails."""
 
 from __future__ import annotations
 
@@ -127,7 +123,6 @@ def test_the_messages_are_read_again_after_an_error():
 def test_messages_that_come_back_empty_for_a_known_agent_are_read_again(caplog):
     caplog.set_level(logging.WARNING, logger="team_assistant")
     store = conversation()
-    # The session's record and the agent's state are found, the messages are not.
     store.wrong["messages"] = ["empty"]
     restored, model = ask(store, "Which word?")
     assert restored == ["Remember the word plum.", "Hello, world"]
@@ -159,7 +154,6 @@ def test_a_conversation_that_cannot_be_read_fails_the_request_and_stores_nothing
     model = FakeModel()
     with pytest.raises(memory.HistoryUnavailable) as failure:
         ask(store, "Which word?", model)
-    # Not answered without the history, and no new record of a session, agent or message.
     assert model.calls == [] and len(store.events) == stored
     assert failure.value.cause == cause and store.asked.count(kind) == memory.RESTORE_TRIES
     # Nothing of the original error travels with it.
@@ -184,7 +178,6 @@ def test_a_session_whose_record_is_gone_gets_a_new_one_and_keeps_its_history():
     assert "plum" in str(model.calls[0]["messages"])
     records = [e for e in store.events if "SESSION" in str(e.get("metadata"))]
     assert len(records) == 1 and len(store.events) > stored
-    # The next request finds the new record at once.
     store.asked.clear()
     assert len(ask(store, "And again?")[0]) == 4
     assert store.asked.count("session") == 1
@@ -220,7 +213,6 @@ def test_the_pause_is_made_between_the_tries_only(monkeypatch):
 
 
 def test_the_user_is_told_that_the_conversation_could_not_be_read(context, agent_env, caplog):
-    """app.respond with the real session manager: the error event, the log line, no answer."""
     caplog.set_level(logging.INFO, logger="team_assistant")
     store, model = Memory(), FakeModel()
     actor = "u-1"  # the user of the context fixture
@@ -249,7 +241,6 @@ def test_the_user_is_told_that_the_conversation_could_not_be_read(context, agent
         "history_unavailable",
         "ClientError",
     )
-    # Sent again once Memory answers, the message gets its answer with the history.
     store.wrong.clear()
     assert request("Which word?")[-1]["type"] == "done"
     assert "plum" in str(model.calls[-1]["messages"])

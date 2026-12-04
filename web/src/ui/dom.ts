@@ -1,6 +1,5 @@
-// Building elements. Text always goes in as text (a string child becomes a text node), never as
-// HTML; the only HTML the page inserts is the output of markdown.ts and the icons below, which
-// are constants of this file.
+// Text always goes in as a text node, never as HTML; the only HTML the page inserts is the
+// output of markdown.ts and the icon constants of this file.
 
 type Child = Node | string | null | undefined | false;
 

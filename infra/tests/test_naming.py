@@ -13,7 +13,6 @@ REGION = "ap-southeast-2"
 SUFFIX = "0a1b2c3d"
 LONGEST_ENV = "ab1-cb1-cb1-cdz"
 
-# Limits, with the place each was read from (see the naming.py docstring).
 LIMITS = {
     "stack": (r"[A-Za-z][A-Za-z0-9-]*", 128),
     "runtime": (r"[a-zA-Z][a-zA-Z0-9_]{0,47}", 48),

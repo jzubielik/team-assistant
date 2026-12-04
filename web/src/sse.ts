@@ -1,8 +1,5 @@
-// Server-sent events from the agent: the runtime library writes each event as one line
-// "data: <json>" followed by a blank line (bedrock_agentcore/runtime/app.py, _convert_to_sse).
-// The network may cut that anywhere, so the decoder keeps what it has not finished. It follows
-// the SSE rules the agent needs: lines end in LF, CRLF or CR; a blank line ends an event;
-// several data lines are joined with LF; comments (":") and other fields are skipped.
+// The runtime library writes each event as "data: <json>" and a blank line
+// (bedrock_agentcore/runtime/app.py, _convert_to_sse); a chunk may end anywhere.
 
 import { type AgentEvent, UNREADABLE, toEvent } from "./events";
 
@@ -12,7 +9,6 @@ export class SseDecoder {
   private buffer = "";
   private data: string[] = [];
 
-  // The events completed by ``chunk``.
   push(chunk: string): AgentEvent[] {
     this.buffer += chunk;
     const events: AgentEvent[] = [];
@@ -59,8 +55,7 @@ export class SseDecoder {
   }
 }
 
-// The events of a response body, as they arrive. TextDecoder in stream mode keeps a character
-// whose bytes are split between two chunks.
+// TextDecoder in stream mode keeps a character whose bytes are split between two chunks.
 export async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<AgentEvent> {
   const bytes = new TextDecoder();
   const decoder = new SseDecoder();

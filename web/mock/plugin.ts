@@ -1,9 +1,5 @@
-// The mock agent: a plugin of the Vite development server (make web MOCK=1), so the page can be
-// built without a deployed environment. It answers the same paths as the
-// gateway with the same server-sent events, from the scenarios in ./scenarios, whose events a
-// pytest test checks against the agent's own fields (tests/test_events.py). It keeps what the
-// page sends in memory, so the conversation list and history behave like the real ones until
-// the server stops. It runs only in the development server ("apply: serve"), never in a build.
+// The mock agent of the Vite development server (make web MOCK=1). tests/test_events.py checks
+// the events of ./scenarios against the agent's own fields.
 
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -41,7 +37,6 @@ const CONSENT_WAIT_MS = 600_000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Cut a text into pieces of three words, as the model streams it.
 function pieces(text: string): string[] {
   const words = text.split(/(?<=\s)/);
   const out: string[] = [];

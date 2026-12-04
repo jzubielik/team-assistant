@@ -1,6 +1,3 @@
-// The conversation pane: the empty state with suggestions, the user's messages, the agent's
-// answers as they stream, token usage, failures and short notices.
-
 import { renderMarkdown } from "../markdown";
 import { h, icon } from "./dom";
 
@@ -10,7 +7,6 @@ export interface Suggestion {
   prompt: string;
 }
 
-// What the agent can do today: the GitHub tool and long-term memory.
 export const SUGGESTIONS: Suggestion[] = [
   {
     title: "Open issues in a repository",
@@ -44,7 +40,6 @@ export class ChatView {
     private readonly onSuggestion: (prompt: string) => void,
   ) {}
 
-  // A new conversation: a greeting and the suggestions.
   showEmpty(user: string): void {
     this.messages = null;
     const suggestions = SUGGESTIONS.map((s) => {
@@ -64,7 +59,6 @@ export class ChatView {
     );
   }
 
-  // An empty conversation pane, for a history that is being read.
   reset(): void {
     this.messages = null;
     this.list();
@@ -84,7 +78,6 @@ export class ChatView {
     return new AnswerView(body, () => this.toBottom(false));
   }
 
-  // A finished answer from the history: rendered at once.
   pastAnswer(text: string): void {
     this.startAnswer().set(text);
   }
@@ -113,7 +106,6 @@ export class AnswerView {
   private text = "";
   private bubble: HTMLElement | null = null;
   private pending: number | null = null;
-  // Shown until the first content arrives.
   private thinking: HTMLElement | null = h("div", { class: "thinking", "aria-label": "The agent is answering" }, h("i"), h("i"), h("i"));
 
   constructor(
@@ -123,9 +115,8 @@ export class AnswerView {
     body.append(this.thinking!);
   }
 
-  // A piece of the answer: the whole Markdown so far is rendered again, so a list or a bold
-  // word that arrives in pieces is drawn right as soon as it is complete; at most once per
-  // frame, so a long answer of many small pieces does not re-render for each.
+  // The whole Markdown so far is rendered again, so a construct that arrives in pieces is
+  // drawn right once complete; at most once per frame.
   append(piece: string): void {
     this.text += piece;
     this.pending ??= requestAnimationFrame(() => {
@@ -160,7 +151,6 @@ export class AnswerView {
     this.changed();
   }
 
-  // Elements the consent flow puts above the answer.
   insert(element: HTMLElement): void {
     this.stopThinking();
     if (this.bubble) this.body.insertBefore(element, this.bubble);

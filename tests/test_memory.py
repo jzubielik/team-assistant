@@ -1,5 +1,4 @@
-"""memory.py: one conversation history per (memory, user, session), reached through the
-Memory gateway with the user's token."""
+"""memory.py: one conversation history per (memory, user, session), through the Memory gateway."""
 
 from __future__ import annotations
 

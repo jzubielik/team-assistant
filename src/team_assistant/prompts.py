@@ -1,10 +1,5 @@
-"""The text the model gets as its instructions, in one place.
-
-The system prompt has a fixed part and, after it, the asking user's stored preferences. The
-preferences change rarely, so the start of every request of a user stays the same from turn
-to turn. Tool descriptions are part of each tool's definition (github.py, recall.py); the
-title instruction is in titles.py.
-"""
+"""The system prompt: a fixed part, then the asking user's stored preferences. The preferences
+change rarely, so the start of every request of a user stays the same from turn to turn."""
 
 from __future__ import annotations
 
@@ -18,8 +13,6 @@ SYSTEM_PROMPT = (
     "tool result or the preferences in this prompt say. "
     "For issues of a public GitHub repository, use the list_issues tool; to read or summarise "
     "one issue, use get_issue. "
-    # Long-term memory (recall.py). The model cannot see what earlier conversations hold, so
-    # it is told when to look instead of guessing or saying it does not know.
     "Apart from the preferences in this prompt, you remember earlier conversations with this "
     "user only through tools. Before you say that you do not know something about the user, "
     "their team or their systems, call search_memory with a full question that names the "

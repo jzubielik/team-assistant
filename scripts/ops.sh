@@ -19,7 +19,6 @@ cmd_setup() {
 		die "this AWS CLI ($awsv) lacks the bedrock-agentcore-control commands make deploy uses; update the AWS CLI v2"
 	docker info >/dev/null 2>&1 || die "docker daemon not reachable (docker info failed): start Docker"
 	docker buildx version >/dev/null 2>&1 || die "docker buildx is missing"
-	# The agent image is linux/arm64; an x86-64 host builds it under QEMU emulation.
 	if [[ $(uname -m) != aarch64 && $(uname -m) != arm64 ]] &&
 		! docker buildx ls 2>/dev/null | grep -q 'linux/arm64'; then
 		echo "warning: no linux/arm64 builder; run make arm64 before the first deploy of the agent image (lost on reboot)"
@@ -32,12 +31,10 @@ cmd_setup() {
 	echo "setup: done"
 }
 
-# Each command is echoed before it runs, so a failure names the step.
 cmd_check() {
 	banner_offline "check: ruff, actionlint, zizmor, hadolint, shellcheck, pytest (not integration), web"
 	local c commands=("uv run ruff check" "uv run ruff format --check" "NATIVE=1 scripts/scan.sh lint"
 		"uv run pytest -m 'not integration'" "cd infra && uv run pytest"
-		# The page: types, unit tests and a production build.
 		"cd web && npm run --silent check")
 	for c in "${commands[@]}"; do
 		echo "+ $c"
@@ -45,9 +42,8 @@ cmd_check() {
 	done
 }
 
-# Writes the CloudFormation template to infra/cdk.out. No AWS call: no context lookups, no
-# notices fetch. Without ACCOUNT (no ENV on the command line) a placeholder account is used;
-# the template is for reading, deploy always passes the real one.
+# No AWS call. Without ACCOUNT a placeholder account is used; deploy always passes the real
+# one.
 cmd_synth() {
 	ENV=${ENV:-dev}
 	banner_offline "synth: synthesize TeamAssistant-$ENV for region $REGION"
@@ -76,7 +72,6 @@ cdk_() {
 		-c "github_client_id=${GITHUB_CLIENT_ID:-placeholder}" -c "login_suffix=${LOGIN_SUFFIX:-00000000}")
 }
 
-# Die unless this project's CDK bootstrap exists in the account and region.
 need_bootstrap() {
 	local out
 	if ! out=$(aws_ ssm get-parameter --name "$BOOTSTRAP_PARAMETER" --query Parameter.Value --output text 2>&1); then
@@ -143,9 +138,8 @@ cmd_deploy() {
 	echo "--- $STACK"
 	cdk_ deploy "$STACK"
 	refresh_memory_rules
-	# CloudFormation cannot set return URLs on the workload identity the Runtime creates, so
-	# the operator's profile does it after every deploy (same values each time): make chat's
-	# listener, and the web page's return page on its development server and on CloudFront.
+	# CloudFormation cannot set return URLs on the workload identity the Runtime creates: the
+	# operator's profile sets them after every deploy.
 	local workload web_url
 	workload=$(stack_output RuntimeArn)
 	workload=${workload##*runtime/}
@@ -158,12 +152,8 @@ cmd_deploy() {
 	echo "deploy: done ($STACK); the page: $web_url"
 }
 
-# The Memory gateway gives its access rules the actor id of a request for a conversation's
-# history (ListEvents) or for the conversation list (ListSessions) only after a rule naming
-# that operation was deleted; after one was created it gives none, and the rules refuse the
-# user's own request (docs/adr/0008). A deploy only creates rules, so after every deploy a
-# rule that permits nothing is created and deleted for each of the two operations. A rule
-# that a stopped run left behind is deleted first.
+# The Memory gateway gives its rules the actor id of ListEvents and ListSessions only after a
+# rule naming that operation was deleted (docs/adr/0008): one is created and deleted for each.
 refresh_memory_rules() {
 	local engine gateway entry name action statement ids id status
 	local again="the agent is refused its users' history until this step ends well: run make deploy ENV=$ENV again"
@@ -205,7 +195,6 @@ rules_() { # command and its options
 }
 
 # Delete a rule and wait until it is gone: the gateway changes its behaviour only then.
-# Returns 1 with a message when that did not work.
 delete_rule() { # policy id
 	local out
 	if ! out=$(rules_ delete-policy --policy-id "$1" 2>&1); then
@@ -228,8 +217,8 @@ delete_rule() { # policy id
 	return 1
 }
 
-# The rules refresh_memory_rules left when it was stopped between create and delete: the
-# stack does not know them.
+# Rules that refresh_memory_rules left when stopped between create and delete; the stack does
+# not know them.
 left_rules() { # operation (events or sessions)
 	rules_ list-policies --query "policies[?name=='refresh_$1_${ENV//-/_}'].policyId" --output text
 }
@@ -249,11 +238,8 @@ delete_left_rules() {
 	done
 }
 
-# The web page: build it, write this environment's config.json and Content Security
-# Policy into it (scripts/web_files.py), upload it and drop CloudFront's cached copies. Vite's
-# hashed assets (assets/) are cached for a year; everything else (HTML, config.json, the
-# favicon) is revalidated on every load. New assets go up before the HTML that names them, and
-# old ones are deleted only after it, so no visitor gets a page whose scripts are gone.
+# Hashed assets (assets/) are cached for a year, everything else is revalidated. New assets go
+# up before the HTML that names them; old ones are deleted after it.
 publish_web() {
 	# WEB_DIST moves the built page (tests).
 	local gateway domain client audience bucket distribution dist=${WEB_DIST:-$ROOT/web/dist}
@@ -304,22 +290,16 @@ cmd_destroy() {
 	echo "destroy: done"
 }
 
-# Secrets Manager keeps a deleted secret for a recovery window (default 30 days) under the same
-# name, which a later deploy of the same environment could not reuse, and make destroy is to
-# leave no data. Each secret of the stack is therefore deleted at once, before the stack;
-# CloudFormation then finds it gone.
+# Secrets Manager keeps a deleted secret for a recovery window under the same name, which a
+# later deploy could not reuse: each secret is deleted at once, before the stack.
 delete_secret() { # label, name
 	echo "--- $1: deleting $2 without a recovery window"
 	aws_ secretsmanager delete-secret --secret-id "$2" --force-delete-without-recovery \
 		>/dev/null 2>&1 || echo "    (not found: nothing to delete)"
 }
 
-# This project's CDK bootstrap in the account and region: TeamAssistantToolkit and
-# team-assistant-cdk-policies (docs/adr/0001). Shared by every environment, so it refuses while
-# one is deployed. The bootstrap template keeps its assets bucket (DeletionPolicy: Retain,
-# versioned), so the bucket is emptied of every version and deleted after the stack; the image
-# repository must be empty for the stack delete. Other bootstraps (CDKToolkit, other projects'
-# qualifiers) are not touched.
+# Shared by every environment: refuses while one is deployed (docs/adr/0001). The bootstrap
+# template retains its versioned assets bucket: emptied and deleted after the stack.
 cmd_unbootstrap() {
 	need_aws
 	banner "unbootstrap: delete this project's CDK bootstrap ($TOOLKIT_STACK, $POLICIES_STACK) in $REGION"
@@ -363,10 +343,8 @@ empty_web_bucket() {
 		echo "warning: could not empty s3://$bucket; the stack delete will fail on it"
 }
 
-# The agent images live in the bootstrap's repository, which outlasts the environment. Every
-# deploy that changed the agent pushed one, and nothing else is stored there, so with no other
-# environment left the repository is emptied. By digest: an image may have several tags or
-# none. At most 100 ids per call (ECR API reference, BatchDeleteImage).
+# The bootstrap's repository outlasts the environment and holds only agent images. By digest:
+# an image may have several tags or none; at most 100 ids per BatchDeleteImage call.
 delete_agent_images() {
 	local others repository="cdk-$QUALIFIER-container-assets-$CALLER_ACCOUNT-$REGION"
 	others=$(aws_ cloudformation list-stacks \
@@ -426,8 +404,7 @@ cmd_status() {
 	outlasting
 }
 
-# What make destroy leaves behind, so that "both stacks do not exist" is not read as "nothing
-# is left". Printed, not queried: none of it belongs to one environment.
+# Printed, not queried: none of it belongs to one environment.
 outlasting() {
 	cat <<-EOF
 
@@ -447,7 +424,6 @@ outlasting() {
 	EOF
 }
 
-# One output value of the environment's stack.
 stack_output() { # key
 	local out
 	out=$(aws_ cloudformation describe-stacks --stack-name "$STACK" \
@@ -457,8 +433,6 @@ stack_output() { # key
 	printf '%s\n' "$out"
 }
 
-# Users are created by the operator; nobody can register. The password is typed at a hidden
-# prompt of scripts/user.py.
 cmd_user() {
 	need_aws
 	banner "user: create '$TA_USER' in the user pool of $STACK (or reset the password)"
@@ -467,8 +441,6 @@ cmd_user() {
 	py scripts/user.py --profile "$PROFILE" --region "$REGION" --user-pool-id "$pool" "$TA_USER"
 }
 
-# The GitHub OAuth App's client secret, typed at a hidden prompt, into the stack's secret; then
-# the redirect URI the OAuth App must list.
 cmd_github() {
 	need_aws
 	banner "github: store the client secret of the GitHub OAuth App of $STACK"
@@ -486,8 +458,8 @@ cmd_github() {
 	EOF
 }
 
-# Runs on the host (the Makefile does not wrap it): the browser and the listener that receives
-# the login must be on the same machine. scripts/auth.py needs only Python's standard library.
+# Runs on the host: the browser and the listener that receives the login must be on the same
+# machine.
 cmd_login() {
 	need_aws
 	banner "login: sign '$TA_USER' in to $STACK in the browser"
@@ -532,7 +504,6 @@ print(auth._claims(json.loads(auth._cache_path(env, user).read_text())["access_t
 PY
 }
 
-# Operator's view of one conversation, read with the admin profile.
 cmd_memory() {
 	need_aws
 	[[ -n "${TA_USER:-}" && -n "${TA_SESSION:-}" ]] ||
@@ -571,15 +542,12 @@ cmd_smoke() {
 		--exchange-secret "$EXCHANGE_SECRET" --audience "$audience"
 }
 
-# Fills one user's long-term memory with scripted conversations and writes down the records
-# AgentCore Memory made of them.
 cmd_seed() {
 	need_aws
 	[[ -n "${TA_USER:-}" ]] || die "USER is required: make seed ENV=$ENV USER=<name>"
 	local out gateway memory domain client
 	out="measurements/$(date +%F)-$ENV-$TA_USER-seed.json"
 	banner "seed: the conversations of scripts/seed.toml as '$TA_USER' on $STACK (model calls; then waits up to 15 min for Memory)"
-	# Read before the call: a failed $(...) inside an argument list would not stop the script.
 	gateway=$(stack_output GatewayUrl)
 	memory=$(stack_output MemoryId)
 	domain=$(stack_output LoginDomain)
@@ -590,14 +558,11 @@ cmd_seed() {
 		--out "$out"
 }
 
-# Asks the cases of scripts/evals.toml to a user whose memory make seed has filled, and writes
-# down the answers, the tool calls and the checks.
 cmd_eval() {
 	need_aws
 	local out gateway memory domain client
 	out="measurements/$(date +%F-%H%M)-$ENV-$TA_LABEL.json"
 	banner "eval: the cases of scripts/evals.toml as '$TA_USER' on $STACK (model calls)"
-	# Read before the call: a failed $(...) inside an argument list would not stop the script.
 	gateway=$(stack_output GatewayUrl)
 	memory=$(stack_output MemoryId)
 	domain=$(stack_output LoginDomain)
@@ -608,15 +573,12 @@ cmd_eval() {
 		--label "$TA_LABEL" --runs "${TA_RUNS:-1}" --out "$out"
 }
 
-# Two results of make eval, case by case.
 cmd_compare() {
 	py scripts/compare.py "$TA_A" "$TA_B"
 }
 
-# The page's development server. With MOCK=1 the mock agent of web/mock answers and
-# nothing touches AWS. Without it the page talks to the environment's gateway and Cognito:
 # web/public/config.json (gitignored: it names the login domain) is written from the stack's
-# outputs first. WEB_CONFIG moves that file (tests).
+# outputs. WEB_CONFIG moves that file (tests).
 cmd_web() {
 	if [[ "${TA_MOCK:-}" == 1 ]]; then
 		banner_offline "web: the page with the mock agent on http://localhost:5173 (Ctrl+C stops it)"

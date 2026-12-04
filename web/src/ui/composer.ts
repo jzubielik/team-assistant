@@ -1,6 +1,3 @@
-// The message box: Enter sends, Shift+Enter starts a new line, the box grows with its text.
-// While an answer streams the box stays editable but cannot send.
-
 import { h, icon } from "./dom";
 
 export class Composer {

@@ -2,8 +2,7 @@
 
     eval "$(python scripts/names.py --env dev)"
 
-naming.py is the only place that builds names; this script only prints them. Every value
-consists of letters, digits and ``/_-:``, so the output is safe to eval.
+Every value consists of letters, digits and ``/_-:``, so the output is safe to eval.
 """
 
 from __future__ import annotations

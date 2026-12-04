@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Refuse direct pushes to main (changes reach main through a pull request), then scan the
-# commits being pushed for secrets and identifiers (.gitleaks.toml). Installed by make hooks.
-# git passes "<local ref> <local sha> <remote ref> <remote sha>" lines on stdin.
-# ALLOW_MAIN_PUSH=1 git push ... overrides the main check (first push of a new remote,
-# emergencies).
+# Installed by make hooks. git passes "<local ref> <local sha> <remote ref> <remote sha>" lines
+# on stdin. ALLOW_MAIN_PUSH=1 overrides the main check (first push of a new remote).
 set -euo pipefail
 scan="$(git rev-parse --show-toplevel)/scripts/gitleaks.sh"
 status=0

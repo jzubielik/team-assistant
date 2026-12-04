@@ -7,23 +7,17 @@ model_id = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
 max_output_tokens = 4000
 
 [tracing]
-# false: the agent exports no spans, metrics or log records through OpenTelemetry. true: its
-# spans (ids, timings and token counts, no message content) go to the agent's own CloudWatch
-# log group (docs/security.md, "Traces").
+# true: spans (ids, timings, token counts; no content) go to the agent's CloudWatch log group.
 enabled = false
 
 [memory]
 # Days after which a conversation event is deleted by AgentCore Memory (7 to 365).
 event_expiry_days = 30
 
-# How many of the user's newest preference records go into the system prompt of every request
-# (0 to 100; 0: none). They are listed, not searched. Facts and summaries of earlier
-# conversations are not put into the prompt; the model looks them up with its memory tools
-# (src/team_assistant/recall.py).
+# Newest preference records put into the system prompt of every request (0 to 100; 0: none).
 max_preferences = 20
 
-# The most facts one search_memory call returns (1 to 100; 5 when absent). AgentCore Memory
-# returns the facts closest to the query; this is its topK.
+# The most facts one search_memory call returns (1 to 100; 5 when absent).
 facts_top_k = 20
 
 # The most summaries one recall_conversations call returns (1 to 100; 5 when absent).

@@ -1,5 +1,4 @@
-"""Test doubles for the agent: a model that answers with fixed text and an in-memory session
-manager. Neither calls AWS."""
+"""Test doubles for the agent: a model with a fixed answer and an in-memory session manager."""
 
 from __future__ import annotations
 
@@ -12,7 +11,6 @@ import pytest
 from strands.models import Model
 from strands.session.session_manager import SessionManager
 
-# What app._memory_client returns in every test.
 MEMORY_CLIENT = object()
 
 
@@ -32,7 +30,6 @@ class Guardrail:
 
 @pytest.fixture(autouse=True)
 def guardrail(monkeypatch):
-    """A guardrail that answers, so a test's message is taken unless it holds the attack."""
     from team_assistant import app
 
     fake = Guardrail()
@@ -48,7 +45,6 @@ def _github_provider(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_long_term_memory(monkeypatch):
-    """No stored preferences, no memory tools and no AWS client unless a test passes its own."""
     from team_assistant import app
 
     monkeypatch.setattr(app, "_default_recall", lambda *args: ([], []))
@@ -97,8 +93,6 @@ class FakeModel(Model):
 
 
 class FakeSessionManager(SessionManager):
-    """Keeps the messages in a list; records how it was opened and that it was closed."""
-
     def __init__(self, memory_id, actor_id, session_id, region, client=None):
         self.opened_with = (memory_id, actor_id, session_id, region)
         self.client = client
@@ -159,7 +153,6 @@ def agent_env(monkeypatch):
 
 
 def collect(stream) -> list:
-    """Run an async generator to its end and return what it yielded."""
 
     async def run():
         return [item async for item in stream]
@@ -168,8 +161,7 @@ def collect(stream) -> list:
 
 
 def collect_events(stream) -> list:
-    """collect() for the agent's answer: every event must have exactly the fields of its type
-    (team_assistant.events.EVENT_FIELDS), the format the page and its mock agent rely on."""
+    """collect() for the agent's answer: every event must have exactly the fields of its type."""
     from team_assistant.events import matches
 
     events = collect(stream)

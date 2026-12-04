@@ -44,8 +44,6 @@ def test_streams_text_then_done(context, managers, agent_env):
 
 
 class SmallWindowModel(FakeModel):
-    """A model whose context window a short conversation fills."""
-
     def get_config(self):
         return {"model_id": "fake", "context_window_limit": 400}
 
@@ -89,7 +87,6 @@ def test_the_users_preferences_reach_the_system_prompt_and_the_memory_tools_the_
     assert asked == [(MEMORY_CLIENT, "mem-1", "u-1", context.session_id, 7)]
     prompt = model.calls[0]["system_prompt"]
     assert prompt.startswith(prompts.SYSTEM_PROMPT) and "- Use Python for code." in prompt
-    # The model called the tool recall() gave: one tool event with its name, before the text.
     assert events[0] == {"type": "tool", "name": "lookup"}
     assert [e["type"] for e in events].count("tool") == 1 and events[-1]["type"] == "done"
 
@@ -165,7 +162,6 @@ def test_a_prompt_attack_is_refused_before_memory_and_model(
         recall=lambda *args: memory.append("recall") or ([], []),
     )
     assert collect_events(stream) == [_error_event(guard.REFUSED_MESSAGE)]
-    # Nothing is read from Memory, opened, stored or sent to the model.
     assert model.calls == [] and managers.built == [] and memory == []
     assert guardrail.texts == [attack]
     line = json.loads(caplog.records[-1].message)
@@ -311,12 +307,11 @@ def test_the_real_agent_prints_nothing(managers, capsys):
 
 
 def test_over_http_the_answer_is_a_stream_of_sse_data_lines(managers, agent_env, monkeypatch):
-    """The whole path the Runtime uses: POST /invocations with the session and token headers."""
     from starlette.testclient import TestClient
 
     monkeypatch.setattr(app, "session_manager", managers)
     monkeypatch.setattr(app, "QuietBedrockModel", lambda **config: FakeModel())
-    # The real tool's decorator builds an AWS client; this test is about the HTTP path.
+    # The real tool's decorator builds an AWS client.
     monkeypatch.setattr(app, "github_tools", lambda on_auth_url, state, return_url: [])
     session_id = "session-" + "2" * 30
     headers = {
@@ -341,7 +336,7 @@ def test_a_consent_url_reaches_the_client_at_once_with_the_requests_state(
 
     def tools(on_auth_url, state):
         made["state"] = state
-        on_auth_url("https://github.example/consent?x=1")  # as the tool does when it must wait
+        on_auth_url("https://github.example/consent?x=1")
         return []
 
     caplog.set_level(logging.INFO, logger="team_assistant")
@@ -533,8 +528,6 @@ def test_only_the_first_answer_of_a_session_gets_a_title(context, agent_env, tit
     from conftest import FakeSessionManager
 
     class Restoring(FakeSessionManager):
-        """A session that already holds a conversation, as the real manager restores it."""
-
         def initialize(self, agent, **kwargs):
             agent.messages.append({"role": "user", "content": [{"text": "earlier"}]})
             agent.messages.append({"role": "assistant", "content": [{"text": "answer"}]})

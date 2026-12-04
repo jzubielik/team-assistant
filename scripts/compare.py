@@ -2,10 +2,7 @@
 
     python scripts/compare.py <a.json> <b.json>
 
-For every case: in how many runs every check without a model passed, in how many of the
-judged runs the judge passed, the tool calls per run and the input tokens per run, in A and
-in B. Above the table: the settings that differ between the two
-runs. A file ``<result>-verdicts.json`` beside a result, if there is one, holds a reader's
+A file ``<result>-verdicts.json`` beside a result, if there is one, holds a reader's
 verdict per run, ``{"<case id>#<run>": {"verdict": "right" | "wrong" | "incomplete",
 "note": "..."}}``; the table then also counts the runs judged right.
 """
@@ -33,10 +30,8 @@ def load(path: Path) -> tuple[dict, dict]:
 
 
 def summary(result: dict, verdicts: dict) -> dict[str, dict]:
-    """Per case id: runs, runs that passed every check without a model, runs the judge
-    passed and runs it judged, runs a reader judged right (None without verdicts), tool calls
-    per run and input tokens per run. The tokens are averaged over the runs that have them: a
-    run that ended in an error has none."""
+    """Per case id, the counts of the table. The tokens are averaged over the runs that have
+    them: a run that ended in an error has none."""
     found: dict[str, dict] = {}
     for row in result["cases"]:
         case = found.setdefault(

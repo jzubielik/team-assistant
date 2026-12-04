@@ -1,5 +1,4 @@
-"""scripts/ops.sh guards: the account check before a deploy and the typed confirmation of a
-destroy. The aws and npx commands are stubs on PATH that record their arguments."""
+"""scripts/ops.sh, with aws and npx as stubs on PATH that record their arguments."""
 
 from __future__ import annotations
 
@@ -251,7 +250,6 @@ def test_deploy_stops_when_a_rule_does_not_come_into_force(stubs):
     result, calls = ops(stubs, "deploy", extra={"STUB_RULE_STATUS": "CREATE_FAILED"})
     assert result.returncode != 0
     assert "did not come into force (CREATE_FAILED)" in result.stderr
-    # The failed rule is not left behind; the other rule and the later steps do not run.
     assert calls.count("create-policy") == calls.count("delete-policy") == 1
     assert "update-workload-identity" not in calls
 

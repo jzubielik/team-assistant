@@ -189,7 +189,6 @@ def test_login_exchanges_the_code_with_the_verifier_and_saves_the_tokens(monkeyp
     assert dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(opened[0]).query))["resource"] == (
         AUDIENCE
     )
-    # The verifier sent to the token endpoint matches the challenge sent to the login page.
     challenge = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(opened[0]).query))[
         "code_challenge"
     ]

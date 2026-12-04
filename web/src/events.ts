@@ -1,6 +1,5 @@
-// The events the agent streams (src/team_assistant/app.py), as the page reads them. Field
-// names are the agent's own. Everything arrives from the network, so toEvent checks every
-// field before the page uses it.
+// The events the agent streams (src/team_assistant/app.py). They arrive from the network, so
+// toEvent checks every field before the page uses it.
 
 export interface TextEvent {
   type: "text";

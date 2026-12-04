@@ -1,6 +1,3 @@
-// The page's frame: the sidebar (brand, new conversation, recent
-// conversations, the signed-in user) and the main pane (title bar, conversation, message box).
-
 import { Composer } from "./composer";
 import { h, logo } from "./dom";
 
@@ -58,7 +55,6 @@ export function initial(user: string): string {
   return (user.trim()[0] ?? "?").toUpperCase();
 }
 
-// A message over the whole page: no configuration, a failed start.
 export function showFatal(root: HTMLElement, heading: string, text: string): void {
   root.replaceChildren(h("div", { class: "fatal" }, h("div", {}, h("h2", {}, heading), h("p", {}, text))));
 }

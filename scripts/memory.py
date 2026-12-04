@@ -3,11 +3,8 @@
     python scripts/memory.py --profile <p> --region <r> --memory-id <id> --actor <sub> \
         --session <id>
 
-Reads with the operator's AWS profile. The actor id is the user's ``sub`` (scripts/ops.sh takes
-it from the user's saved login). Prints one line per stored message: time, role and the first
-80 characters. The session manager also stores its own state as events; those are counted.
-Then, for each namespace in config.NAMESPACES filled in for this actor and session, every
-long-term record with its creation time and full text.
+The actor id is the user's ``sub``. The session manager also stores its own state as events;
+those are counted.
 """
 
 from __future__ import annotations
@@ -70,10 +67,7 @@ def namespace_prefix(template: str, actor_id: str) -> str:
 
 def list_records(client, memory_id: str, namespace: str, *, prefix: bool = False) -> list[dict]:
     """Every long-term record in exactly this namespace, oldest first.
-
-    ``namespace`` is an exact match; with ``prefix`` it is sent as ``namespacePath`` and deeper
-    namespaces (every session's summaries) are included.
-    """
+    With ``prefix`` it is sent as ``namespacePath`` and deeper namespaces are included."""
     where = {"namespacePath" if prefix else "namespace": namespace}
     records, token = [], None
     while True:

@@ -14,8 +14,6 @@ ROLE_ARN = "arn:${AWS::Partition}:iam::${AWS::AccountId}:role" + naming.ROLE_PAT
 BOUNDARY_ARN = (
     "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/" + naming.BOUNDARY_POLICY_PREFIX + "*"
 )
-# Actions that give a role permissions; each must require the boundary.
-# names() and CDK context for a stack synthesized in these tests.
 NAMES_ARGS = ("unittest", "123456789012", "eu-west-1", "0a1b2c3d")
 GRANTING = {"iam:CreateRole", "iam:PutRolePolicy", "iam:AttachRolePolicy"}
 # Never allowed to the execution role.
@@ -276,9 +274,8 @@ def test_gateways_are_created_with_the_project_tag_and_managed_by_name():
     create = by_sid["GatewayCreate"]
     assert create["Action"] == "bedrock-agentcore:CreateGateway"
     assert create["Condition"] == {"StringEquals": {"aws:RequestTag/project": "team-assistant"}}
-    # The gateway and its targets, by name (a gateway id is <name>-<10 characters>); the
-    # actions are the handler permissions in the two CloudFormation resource schemas that a
-    # target of the Runtime type with a passed-through token needs.
+    # By name (a gateway id is <name>-<10 characters>). The actions are the handler permissions
+    # of the 2 CloudFormation resource schemas for a Runtime target with a passed-through token.
     gateway = by_sid["Gateway"]
     assert text(gateway["Resource"]).endswith(":gateway/team-assistant-*")
     assert set(gateway["Action"]) == {

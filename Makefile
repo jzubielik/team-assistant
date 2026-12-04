@@ -1,28 +1,19 @@
-# team-assistant operator interface. `make` or `make help` lists the targets.
-# Logic lives in scripts/ops.sh; targets stay thin.
-# Targets that touch AWS need ENV (an environment name, e.g. dev) on the command line, and
-# PROFILE, REGION and ACCOUNT_<env> on the command line or in local.mk: make deploy ENV=dev
-# Every target except help, hooks, runner, shell, arm64, compare and those that use a saved
-# login (login, chat, ask, memory, smoke, seed, eval) runs in the tool runner image
-# (docker/runner.Dockerfile); NATIVE=1 runs it directly on the host instead.
+# team-assistant operator interface: `make help` lists the targets; the logic is in
+# scripts/ops.sh.
 
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
 # ---- Operator settings ---------------------------------------------------------------------
-# Settings come from the make command line or from local.mk (gitignored; copy
-# local.mk.example), never from the shell environment: a shell variable named ENV, PROFILE,
-# REGION or ACCOUNT (common in other tooling) must never pick the target account.
-# ENV is taken from the command line only. PROFILE and REGION have no default. ACCOUNT is per
-# environment: ACCOUNT_<env> in local.mk (the command line wins).
-# LOCAL_MK=<file> (command line only) reads another file instead of local.mk (tests).
+# Settings come from the make command line or local.mk, never from the shell environment: a
+# shell variable named ENV, PROFILE, REGION or ACCOUNT must never pick the target account.
+# LOCAL_MK=<file> (command line only) replaces local.mk (tests).
 ifneq ($(origin LOCAL_MK),command line)
 LOCAL_MK := local.mk
 endif
 -include $(LOCAL_MK)
 
-# $(origin X) is "command line", "file" (this Makefile or local.mk), "environment" or
-# "undefined". Remember where ENV came from, then drop any value not typed on the command line.
+# Remember where ENV came from, then drop any value not typed on the command line.
 ENV_ORIGIN := $(origin ENV)
 SHELL_ENV := $(if $(filter environment%,$(ENV_ORIGIN)),$(ENV))
 ifneq ($(ENV_ORIGIN),command line)
@@ -40,8 +31,7 @@ $(foreach v,$(CONFIG_VARS),$(eval FROM_$(v) := $(call config_from,$(v))))
 # A shell-only value is cleared, so no recipe can use it even where refuse_shell is not called.
 $(foreach v,$(filter $(CONFIG_VARS),$(SHELL_CONFIG)),$(eval $(v) :=))
 # ACCOUNT := ACCOUNT_<env> from local.mk, unless ACCOUNT is on the command line; the same for
-# GITHUB_CLIENT_ID (the client id of the environment's GitHub OAuth App) and LOGIN_SUFFIX (the
-# random end of the environment's Cognito login domain).
+# GITHUB_CLIENT_ID and LOGIN_SUFFIX.
 $(foreach v,$(PER_ENV_VARS),$(if $(filter command line,$(FROM_$(v))),,$(if $(and $(ENV),$(filter file,$(origin $(v)_$(ENV)))),\
 	$(eval $(v) := $$($(v)_$(ENV)))$(eval FROM_$(v) := $(LOCAL_MK) $(v)_$(ENV)))))
 # What make prints for a setting: its value, but never the account id, the GitHub client id or
@@ -101,7 +91,6 @@ export ENV PROFILE REGION ACCOUNT GITHUB_CLIENT_ID LOGIN_SUFFIX CONFIG_ORIGINS T
 # The AWS profile and region come from PROFILE and REGION only.
 unexport AWS_PROFILE AWS_DEFAULT_PROFILE AWS_REGION AWS_DEFAULT_REGION
 
-# Guards, called at the start of a recipe. $(error ...) stops make before any command runs.
 refuse_shell = $(if $(SHELL_CONFIG),$(error $(SHELL_CONFIG) set only in your shell environment; '$@' takes \
 	them only from the make command line or $(LOCAL_MK), e.g. make $@ PROFILE=<admin-profile> REGION=<region>))
 need_region = $(if $(REGION),,$(error REGION is required for '$@': make $@ REGION=<region>, or set it in \
@@ -128,9 +117,8 @@ DOCKER_SOCK := /var/run/docker.sock
 # Group of the Docker socket on the host: the container user joins it to reach the daemon.
 DOCKER_GID = $(shell stat -c %g $(DOCKER_SOCK) 2>/dev/null || stat -f %g $(DOCKER_SOCK) 2>/dev/null)
 TTY_FLAGS = $(shell [ -t 0 ] && echo -it || echo -i)
-# Variables passed into the container by name (-e NAME: the value never appears on a command
-# line): the settings banner and AWS credentials from the shell. The shell's AWS profile and
-# region are never passed; PROFILE and REGION go to the inner make's command line (RUN).
+# Passed into the container by name (-e NAME: the value never appears on a command line). The
+# shell's AWS profile and region are never passed.
 RUNNER_VARS = CONFIG_ORIGINS TA_USER TA_MOCK \
 	$(filter-out AWS_PROFILE AWS_DEFAULT_PROFILE AWS_REGION AWS_DEFAULT_REGION,$(filter AWS_%,$(.VARIABLES)))
 # The build context is docker/ only: the image holds tools, not the project.
@@ -139,11 +127,8 @@ RUNNER_BUILD = docker build $(if $(FORCE),--pull --no-cache) -f docker/runner.Do
 # created by Docker as a root-owned directory in the working tree.
 INFRA_VOLUMES = -v $(RUNNER_VOLUME)-infra-venv:/work/infra/.venv \
 	-v $(RUNNER_VOLUME)-node-modules:/work/infra/node_modules
-# The page (web/) has its own npm dependencies, in a volume of their own.
 WEB_VOLUMES = -v $(RUNNER_VOLUME)-web-node-modules:/work/web/node_modules
 MOUNT_POINTS = .venv infra/.venv infra/node_modules web/node_modules
-# Build the image if this tag is missing, then run as the operator's uid with the repository
-# at /work, the dependency volumes over it, ~/.aws (SSO cache) and the Docker socket.
 DOCKER_RUN = mkdir -p "$$HOME/.aws" $(MOUNT_POINTS) && \
 	{ docker image inspect $(RUNNER_IMAGE) >/dev/null 2>&1 || $(RUNNER_BUILD); } && \
 	docker run --rm $(TTY_FLAGS) --user "$$(id -u):$$(id -g)" $(if $(DOCKER_GID),--group-add $(DOCKER_GID)) \
@@ -154,10 +139,8 @@ DOCKER_RUN = mkdir -p "$$HOME/.aws" $(MOUNT_POINTS) && \
 	-v $(DOCKER_SOCK):$(DOCKER_SOCK) $(addprefix -e ,$(sort $(RUNNER_VARS))) $(PUBLISH) $(RUNNER_IMAGE)
 # Ports a target publishes from the runner (make web); only on the host's loopback address.
 PUBLISH :=
-# Recipe prefix. With NATIVE=1 it is empty and the command after it runs on the host.
-# Otherwise it runs the same target in the runner (settings on the inner command line, so the
-# origin checks hold there too) and ends with a shell comment sign, which turns the native
-# command into a comment. A wrapped recipe must therefore be one line.
+# Recipe prefix. Without NATIVE=1 it runs the same target in the runner and ends with a comment
+# sign that disables the native command: a wrapped recipe must be one line.
 HASH := \#
 INNER_VARS = $(foreach v,$(CONFIG_VARS),$(if $($(v)),$(v)='$($(v))'))
 RUN = $(if $(NATIVE),,$(DOCKER_RUN) make --no-print-directory $@ NATIVE=1 RUNNER_INNER=1 LOCAL_MK=/dev/null $(if $(ENV),ENV=$(ENV)) $(INNER_VARS) $(HASH))
@@ -186,7 +169,7 @@ help: ## Show this help (default target)
 	@echo "  PROFILE, REGION: command line or $(LOCAL_MK) (see local.mk.example); never the shell environment"
 	@echo "  NATIVE=1: run a target on the host instead of in the runner image"
 
-# Prints the runner image name; scripts/tool.sh uses it to find the image (not in make help).
+# scripts/tool.sh uses it to find the image.
 runner-image:
 	@echo $(RUNNER_IMAGE)
 

@@ -1,25 +1,14 @@
 AWSTemplateFormatVersion: "2010-09-09"
-# team-assistant-cdk-policies (docs/adr/0001). Deployed by `make bootstrap` before
-# `cdk bootstrap`: TeamAssistantCdkExecution, TeamAssistantCdkExecutionRoles,
-# TeamAssistantCdkExecutionGateway, TeamAssistantCdkExecutionWeb,
-# TeamAssistantCdkExecutionGuardrail and TeamAssistantCdkExecutionMemoryGateway are the only
-# policies of the
-# CloudFormation execution role
-# of this project's CDK bootstrap
-# (cdk bootstrap --cloudformation-execution-policies), replacing the AdministratorAccess default.
+# team-assistant-cdk-policies (docs/adr/0001): the only policies of the CloudFormation execution
+# role of this project's CDK bootstrap, replacing the AdministratorAccess default.
 #
-# The execution role deploys only TeamAssistant-<env>. It holds what the stack needs: a change
-# that adds a resource type adds the actions for it here, scoped to this
-# project's names, after `make diff` or a stack event shows which are missing.
 # IAM roles can be created only under the path /team-assistant/ and only with a permissions
 # boundary named TeamAssistantCdkPermissionsBoundary-<env> (infra/bootstrap/boundary.yaml).
 #
-# Tag actions: tags come from the stack (project, env). Each resource type's CloudFormation
-# schema lists TagResource in its create and update handlers and UntagResource in update, so
-# every statement that manages a taggable resource holds them, scoped like the rest of it.
+# Tag actions: each resource type's CloudFormation schema lists TagResource in its create and
+# update handlers and UntagResource in update; every statement for a taggable resource holds them.
 #
 # Managed policies are account-wide (IAM is global), so region parts of ARNs are wildcards.
-# Names: infra/team_assistant_infra/naming.py; infra/tests/test_bootstrap.py keeps both in step.
 Description: team-assistant least-privilege CDK execution policy
 
 Resources:
@@ -32,8 +21,7 @@ Resources:
         Version: "2012-10-17"
         Statement:
           - Sid: BootstrapVersion
-            # CloudFormation reads the BootstrapVersion parameter of every CDK stack with this
-            # role, with GetParameters.
+            # CloudFormation reads the BootstrapVersion parameter of every CDK stack with this role.
             Effect: Allow
             Action: ssm:GetParameters
             Resource: !Sub arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter/cdk-bootstrap/teamasst/version
@@ -80,9 +68,8 @@ Resources:
               StringEquals:
                 aws:RequestTag/project: team-assistant
           - Sid: Memory
-            # Only this project's memories, by name (a memory id is <name>-<10 characters>).
-            # Not by tag: while a memory is being deleted its tags no longer authorize, and
-            # CloudFormation's GetMemory was denied in the middle of a stack deletion.
+            # Only this project's memories, by name (a memory id is <name>-<10 characters>). Not by tag:
+            # while a memory is being deleted its tags no longer authorize.
             # No access to the content: events are for the Memory gateway's role, not for deployments.
             Effect: Allow
             Action: [bedrock-agentcore:GetMemory, bedrock-agentcore:UpdateMemory, bedrock-agentcore:DeleteMemory,
@@ -90,12 +77,9 @@ Resources:
                      bedrock-agentcore:ListTagsForResource]
             Resource: !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:memory/team_assistant_*
           - Sid: GithubProvider
-            # The GitHub credential provider of AgentCore Identity. Calls are authorized
-            # on the account's default token vault and on the provider, by name (IAM service
-            # reference for bedrock-agentcore, resource types token-vault and
-            # oauth2credentialprovider). CreateOauth2CredentialProvider also checks
-            # CreateTokenVault on the default vault (the service creates the vault with the
-            # account's first provider; without it the create fails with AccessDenied).
+            # Authorized on the account's default token vault and on the provider, by name.
+            # CreateOauth2CredentialProvider also checks CreateTokenVault on the default vault (the
+            # service creates the vault with the account's first provider).
             Effect: Allow
             Action: [bedrock-agentcore:CreateTokenVault,
                      bedrock-agentcore:CreateOauth2CredentialProvider, bedrock-agentcore:GetOauth2CredentialProvider,
@@ -106,11 +90,8 @@ Resources:
               - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:token-vault/default
               - !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:token-vault/default/oauth2credentialprovider/team-assistant-*
           - Sid: GithubSecret
-            # The environment's two secrets, by name: the GitHub OAuth App's client secret and
-            # the exchange client's. The stack creates the first with a generated placeholder;
-            # make github writes the value with the operator's profile. GetSecretValue: with
-            # clientSecretSource EXTERNAL, AgentCore reads the secret with the credentials of
-            # whoever creates the provider, here this role (without it: AccessDenied "when retrieving the provided secret").
+            # The environment's 2 secrets, by name. GetSecretValue: with clientSecretSource EXTERNAL,
+            # AgentCore reads the secret with the credentials of whoever creates the provider, this role.
             Effect: Allow
             Action: [secretsmanager:GetSecretValue,
                      secretsmanager:CreateSecret, secretsmanager:DescribeSecret, secretsmanager:UpdateSecret,
@@ -271,8 +252,8 @@ Resources:
                      bedrock-agentcore:ListTagsForResource]
             Resource: !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:gateway/team-assistant-*
           - Sid: GatewayTagOnCreate
-            # Tags sent with the create are authorized on gateway/*, before the id exists
-            # (without it: AccessDenied), as for the Runtime.
+            # Tags sent with the create are authorized on gateway/*, before the id exists, as for the
+            # Runtime.
             Effect: Allow
             Action: bedrock-agentcore:TagResource
             Resource: !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:gateway/*
@@ -297,10 +278,8 @@ Resources:
         Version: "2012-10-17"
         Statement:
           - Sid: WebBucket
-            # The page's bucket, by name (naming.py: ta-<env>-web-<login suffix>). Actions from
-            # the handlers of the CloudFormation resource schema AWS::S3::Bucket that this
-            # bucket uses (public access block, encryption, ownership, tags) and the reads its
-            # read handler makes; AWS::S3::BucketPolicy for the policy CloudFront reads through.
+            # The page's bucket, by name (naming.py: ta-<env>-web-<login suffix>). Actions from the
+            # AWS::S3::Bucket and AWS::S3::BucketPolicy handlers that this bucket uses.
             Effect: Allow
             Action: [s3:CreateBucket, s3:DeleteBucket, s3:ListBucket,
                      s3:PutBucketPublicAccessBlock, s3:GetBucketPublicAccessBlock,
@@ -342,10 +321,8 @@ Resources:
                      cloudfront:ListTagsForResource]
             Resource: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*
           - Sid: WebAccessControlAndHeaders
-            # The origin access control (CloudFront signs its requests to the bucket) and the
-            # response headers policy (AWS::CloudFront::OriginAccessControl and
-            # AWS::CloudFront::ResponseHeadersPolicy handlers). Both types have no tags and
-            # their ARNs hold a generated id, so neither a tag nor a name can narrow them.
+            # The origin access control and the response headers policy have no tags and their ARNs
+            # hold a generated id: neither a tag nor a name can narrow them.
             Effect: Allow
             Action: [cloudfront:CreateOriginAccessControl, cloudfront:GetOriginAccessControl,
                      cloudfront:UpdateOriginAccessControl, cloudfront:DeleteOriginAccessControl,
@@ -432,8 +409,7 @@ Resources:
             # Authorized on the gateway whose requests the policy governs.
             # ManageResourceScopedPolicy: listed by the policy's CloudFormation handlers.
             # InvokeGateway, ListGatewayTargets: a policy is checked against the operations of
-            # the gateway's targets when it is created or updated (AgentCore devguide,
-            # policy-permissions).
+            # the gateway's targets on create and update (AgentCore devguide, policy-permissions).
             Effect: Allow
             Action: [bedrock-agentcore:ManageResourceScopedPolicy, bedrock-agentcore:InvokeGateway,
                      bedrock-agentcore:ListGatewayTargets]

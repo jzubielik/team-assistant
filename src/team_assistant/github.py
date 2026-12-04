@@ -1,18 +1,5 @@
-"""The GitHub tools: list_issues and get_issue, read with the asking user's token.
-
-The token comes from AgentCore Identity (requires_access_token, flow USER_FEDERATION): the
-first call for a user returns a consent URL instead, passed to ``on_auth_url``; after the user's
-consent the token is kept in the token vault for that user and this agent. The function the
-model sees has only ``repository`` and ``state``: the token is injected into an inner function
-and never appears in the tool's schema, its result, a log line or the stream. No exception
-leaves the tool: every failure is returned as a short text, so nothing of it reaches a span.
-
-The tool is built per request (list_issues_tool) because ``on_auth_url`` must reach that
-request's response stream, and because requires_access_token creates an AWS client when it
-decorates a function. The provider name comes from GITHUB_PROVIDER, set on the Runtime by the
-stack. No scope is requested: public repositories only. GitHub's REST API is called
-with the standard library.
-"""
+"""The GitHub tools list_issues and get_issue, read with the asking user's token. The token is
+injected into an inner function: it never appears in a tool's schema, result, log line or stream."""
 
 from __future__ import annotations
 
@@ -89,9 +76,8 @@ def _issues(repository: str, state: str, token: str) -> str:
         items = _get(f"/repos/{repository}/issues?{query}", token, f"Repository {repository}")
     except _GitHubError as error:
         return str(error)
-    # The issues endpoint also lists pull requests; they carry a pull_request key. The page
-    # holds the latest MAX_ISSUES items of both kinds, so a page of pull requests only says
-    # nothing about older issues: the text must say what was looked at.
+    # The issues endpoint also lists pull requests (key pull_request), so a page of pull
+    # requests only says nothing about older issues.
     issues = [i for i in items if "pull_request" not in i]
     kind = "" if state == "all" else f"{state} "
     if not items:
@@ -109,8 +95,7 @@ def _issues(repository: str, state: str, token: str) -> str:
 
 
 def _issue(repository: str, number: int, token: str) -> str:
-    """One issue for the model: the list line, its state and the start of its text. The text is
-    cut at MAX_BODY characters, so a long issue cannot flood the conversation, and is marked as
+    """One issue for the model: the list line, its state and the start of its text, marked as
     the author's words: anyone can write an issue, and its text must not pass for instructions."""
     try:
         item = _get(
@@ -135,7 +120,8 @@ def _issue(repository: str, number: int, token: str) -> str:
 
 
 def _token(on_auth_url, custom_state, return_url):
-    """requires_access_token for the asking user's GitHub token (module docstring)."""
+    """requires_access_token for the asking user's GitHub token. It creates an AWS client when
+    it decorates a function, so the tools are built per request."""
     return requires_access_token(
         provider_name=os.environ["GITHUB_PROVIDER"],
         scopes=[],
@@ -148,10 +134,8 @@ def _token(on_auth_url, custom_state, return_url):
 
 
 def _failed(tool_name: str, error: Exception) -> str:
-    # An exception that leaves a tool is written into the tool's span as the status
-    # description and an exception event, which Strands does not redact (tracer.py,
-    # strands-agents 1.64.0); a returned text is redacted. The text and the log line
-    # name the error type only: a message could hold an address or an account id.
+    # Strands writes an exception that leaves a tool into the tool's span unredacted
+    # (strands-agents 1.64.0, tracer.py). Only the error type: a message could hold an account id.
     log.warning(
         json.dumps({"event": "tool_failed", "tool": tool_name, "error_type": type(error).__name__})
     )
@@ -164,12 +148,7 @@ def list_issues_tool(
     return_url: str = GITHUB_RETURN_URL,
 ):
     """The list_issues tool for one request; ``on_auth_url`` receives a consent URL.
-
-    ``custom_state`` travels with the consent and back to the return URL, where the client
-    checks it against the one it was sent (AgentCore devguide: an opaque state against CSRF).
-    ``return_url`` is where the browser returns after the consent: from config.return_url,
-    chosen by the request's client (make chat, the web page), never taken from the request.
-    """
+    ``custom_state`` returns with the consent, and the client checks it (against CSRF)."""
 
     @_token(on_auth_url, custom_state, return_url)
     async def fetch(repository: str, state: str, *, access_token: str) -> str:
@@ -201,8 +180,7 @@ def get_issue_tool(
     custom_state: str | None = None,
     return_url: str = GITHUB_RETURN_URL,
 ):
-    """The get_issue tool for one request: one issue with the start of its text, for
-    summaries. The same token, consent and return URL as list_issues."""
+    """The get_issue tool for one request; token, consent and return URL as in list_issues."""
 
     @_token(on_auth_url, custom_state, return_url)
     async def fetch(repository: str, number: int, *, access_token: str) -> str:

@@ -76,7 +76,6 @@ def test_conversations_are_capped_at_the_limit():
 
 
 def test_history_keeps_user_and_assistant_text_in_order_and_drops_tool_calls():
-    # The GitHub question: the model calls the tool, gets its result, then answers.
     events = [
         conversational("user", {"text": "Open issues of aws/aws-cdk?"}, at=1),
         conversational(

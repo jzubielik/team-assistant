@@ -3,13 +3,6 @@
     python scripts/auth.py --login-domain <url> --client-id <id> --audience <url> --env <env> \
         --user <name>
 
-Login is the OAuth authorization code flow with PKCE: the browser opens the hosted login page,
-the user signs in there, and Cognito sends the browser back to a listener on this machine with
-a one-time code. The script exchanges the code for tokens and caches them. The password is
-typed only into Cognito's page; this script never sees it. The login asks for an access token
-bound to the agent (the stack output Audience); the token carries it as the aud claim, which the
-agent's side requires.
-
 Standard library only, so it runs on the host without the project's dependencies: the
 listener and the browser must be on the same machine.
 """

@@ -1,11 +1,5 @@
-"""Bind a user's GitHub consent to that user: the agent's half of the session binding.
-
-After consent in GitHub the browser returns to the user's own make chat, which forwards the
-consent session URI here in an ordinary request with the user's Cognito token. The agent calls
-CompleteResourceTokenAuth with its role, naming the user by that token (AgentCore devguide,
-"OAuth 2.0 authorization URL session binding"). Users have no AWS credentials, so the client
-cannot make this call itself.
-"""
+"""Bind a user's GitHub consent to that user (AgentCore devguide, "OAuth 2.0 authorization URL
+session binding"). Users have no AWS credentials, so the client forwards the session URI here."""
 
 from __future__ import annotations
 

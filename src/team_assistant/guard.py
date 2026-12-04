@@ -1,11 +1,5 @@
-"""The prompt-attack check of the two texts that reach the agent from outside.
-
-The user's message is checked before it is stored and before the model reads it
-(message_outcome). list_issues and get_issue return text anyone can write: issue titles,
-labels and bodies; such a result is checked before the model reads it (guard_hook). Both go
-to this environment's Bedrock guardrail (filter PROMPT_ATTACK, docs/security.md). When the
-guardrail intervenes, or cannot be asked, the text is withheld.
-"""
+"""The prompt-attack check (Bedrock guardrail, docs/security.md) of the user's message and of
+GitHub tool results. A text is withheld when the guardrail intervenes or cannot be asked."""
 
 from __future__ import annotations
 
@@ -22,7 +16,6 @@ log = logging.getLogger(__name__)
 GUARDED_TOOLS = frozenset({"list_issues", "get_issue"})
 REFUSED = "Refused: the result was withheld because it may hold instructions to the assistant."
 UNCHECKED = "Refused: the result could not be checked, so it was withheld."
-# What the user reads when their message is not taken.
 REFUSED_MESSAGE = (
     "the message was refused: it was classified as a prompt attack. It was not stored; "
     "rephrase it and send it again"
@@ -61,8 +54,7 @@ def guard_hook(make_client: Callable[[], Any], guardrail_id: str):
     """The AfterToolCallEvent callback that checks the results of GUARDED_TOOLS.
 
     A call that a hook cancelled before the tool ran is not checked: its result is the
-    canceller's own text. ``make_client`` is called for every result to check; the caller
-    keeps one client for a request (app.py).
+    canceller's own text.
     """
 
     async def check(event: AfterToolCallEvent) -> None:

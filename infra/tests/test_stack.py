@@ -6,10 +6,8 @@ import re
 
 import aws_cdk as cdk
 
-# Imported for its side effect: jsii registers ArtifactManifest as a data type only when this
-# submodule is loaded, and reading `artifact.manifest` fails with "Unknown interface" when it
-# is not. aws-cdk-lib loads its submodules lazily, so without this line the load depends on
-# what the synthesis happened to touch first.
+# jsii registers ArtifactManifest only when this submodule is loaded; without it, reading
+# `artifact.manifest` fails with "Unknown interface".
 import aws_cdk.cloud_assembly_schema  # noqa: F401
 import pytest
 from team_assistant_infra.stack import build_app
@@ -522,7 +520,6 @@ def _provider(suffix: str) -> dict:
 
 
 def test_exchange_provider_lets_the_gateway_exchange_a_users_token_at_this_pool():
-    # The provider acts as the exchange client and proves it with that client's secret.
     provider = _provider("exchange")
     properties = provider["Properties"]
     (pool_id,) = _ids("AWS::Cognito::UserPool")
@@ -572,7 +569,6 @@ def test_the_exchange_client_has_a_secret_and_is_the_only_one_that_exchanges_tok
         if "EXCHANGE" in str(TEMPLATE["Resources"][k]["Properties"]["ExplicitAuthFlows"])
     ]
     assert exchanging == [_client_id("exchange")]
-    # No login pages: only the login client has a style (see the next test).
 
 
 def test_app_client_has_the_default_managed_login_style():
@@ -759,7 +755,6 @@ def test_the_access_rules_let_a_user_reach_only_their_own_memory():
     policies = {
         p["Properties"]["Name"]: p for p in resources(TEMPLATE, "AWS::BedrockAgentCore::Policy")
     }
-    # Named with the environment.
     assert all(name.endswith("_unittest") for name in policies)
     policies = {name.removesuffix("_unittest"): policy for name, policy in policies.items()}
     assert set(policies) == {"own_events", "earlier_layout", "own_preferences", "own_records"}
