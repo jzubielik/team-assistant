@@ -154,10 +154,8 @@ def session_from_return(path: str, expected_state: str) -> str:
     """The consent session URI from the browser's return; ChatError when it is not ours."""
     query = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
     state = query.get("state", [None])[0]
-    if state is None:
-        print("warning: the return carried no state; it cannot be matched", file=sys.stderr)
-    elif not secrets.compare_digest(state, expected_state):
-        raise ChatError("the return carried a different state; consent not forwarded")
+    if state is None or not secrets.compare_digest(state, expected_state):
+        raise ChatError("the return carried no state or a different state; consent not forwarded")
     session = query.get("session_id", [""])[0]
     if not session:
         raise ChatError(f"the return carried no session_id (parameters: {sorted(query)})")
