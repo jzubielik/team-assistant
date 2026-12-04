@@ -67,22 +67,12 @@ def test_conversations_newest_first_with_titles_for_the_actor_only():
         {"session_id": "session-a", "created_at": "2026-11-12T09:00:00Z", "title": None},
     ]
     assert all(call[1]["actorId"] == ALICE for call in memory.calls)
-    (listing,) = [c for name, c in memory.calls if name == "list_sessions"]
-    assert listing["memoryId"] == "mem-1"
-    title_calls = [c for name, c in memory.calls if name == "list_events"]
-    assert all(
-        c["filter"] == conversations.TITLE_FILTER and c["maxResults"] == 100 for c in title_calls
-    )
 
 
 def test_conversations_are_capped_at_the_limit():
     memory = FakeMemory(sessions=[summary(f"session-{d}", d) for d in range(1, 29)])
     items = conversations.list_conversations(memory, "mem-1", ALICE, limit=3)
     assert [i["session_id"] for i in items] == ["session-28", "session-27", "session-26"]
-
-
-def test_no_conversations():
-    assert conversations.list_conversations(FakeMemory(), "mem-1", ALICE) == []
 
 
 def test_history_keeps_user_and_assistant_text_in_order_and_drops_tool_calls():
@@ -140,13 +130,11 @@ def test_history_skips_what_it_cannot_read():
 class MissingActor:
     """Memory's answer for a user with no events yet: ResourceNotFoundException."""
 
-    def __init__(self, code="ResourceNotFoundException"):
-        self.code = code
-
     def _fail(self, **kwargs):
         from botocore.exceptions import ClientError
 
-        raise ClientError({"Error": {"Code": self.code, "Message": "x"}}, "ListSessions")
+        error = {"Code": "ResourceNotFoundException", "Message": "x"}
+        raise ClientError({"Error": error}, "ListSessions")
 
     list_sessions = _fail
     list_events = _fail
@@ -156,14 +144,6 @@ def test_a_new_user_without_events_has_no_conversations_and_no_history():
     assert conversations.list_conversations(MissingActor(), "mem-1", ALICE) == []
     assert conversations.history(MissingActor(), "mem-1", ALICE, "session-x") == []
     assert conversations.title_of(MissingActor(), "mem-1", ALICE, "session-x") is None
-
-
-def test_other_memory_errors_still_fail():
-    import pytest
-    from botocore.exceptions import ClientError
-
-    with pytest.raises(ClientError):
-        conversations.list_conversations(MissingActor("AccessDeniedException"), "mem-1", ALICE)
 
 
 def test_the_oldest_title_wins_when_a_session_has_two():

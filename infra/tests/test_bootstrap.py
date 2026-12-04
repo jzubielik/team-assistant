@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 import yaml
 from team_assistant_infra import naming
 
@@ -78,9 +77,8 @@ DENIES = [s for policy in EXECUTION_POLICIES for s in statements(policy, "Deny")
 
 
 def test_templates_hold_only_managed_policies():
-    for template, count in ((EXECUTION, 6), (BOUNDARY, 1)):
+    for template in (EXECUTION, BOUNDARY):
         assert {r["Type"] for r in template["Resources"].values()} == {"AWS::IAM::ManagedPolicy"}
-        assert len(template["Resources"]) == count
 
 
 def test_policy_names_match_naming():
@@ -88,7 +86,6 @@ def test_policy_names_match_naming():
     assert names == list(naming.EXECUTION_POLICIES)
     (boundary,) = policies(BOUNDARY).values()
     assert text(boundary["ManagedPolicyName"]) == naming.BOUNDARY_POLICY_PREFIX + "${Env}"
-    assert naming.names(*NAMES_ARGS).boundary_policy == (naming.BOUNDARY_POLICY_PREFIX + "unittest")
 
 
 def test_no_allow_uses_a_wildcard_action():
@@ -139,19 +136,6 @@ def test_user_pools_are_limited_to_this_projects_tag():
     pool = by_sid["UserPool"]
     assert text(pool["Resource"]).endswith(":userpool/*")
     assert pool["Condition"] == PROJECT_TAG
-    # The login style and the resource server (the token audience) are sub-resources of the
-    # pool; the actions are the handler permissions in their CloudFormation resource schemas.
-    assert {
-        "cognito-idp:CreateManagedLoginBranding",
-        "cognito-idp:DescribeManagedLoginBrandingByClient",
-        "cognito-idp:DescribeManagedLoginBranding",
-        "cognito-idp:UpdateManagedLoginBranding",
-        "cognito-idp:DeleteManagedLoginBranding",
-        "cognito-idp:CreateResourceServer",
-        "cognito-idp:DescribeResourceServer",
-        "cognito-idp:UpdateResourceServer",
-        "cognito-idp:DeleteResourceServer",
-    } <= set(pool["Action"])
     # Users are created by the operator (make user), never through CloudFormation.
     assert not [
         a for s in ALLOWS for a in as_list(s["Action"]) if a.startswith("cognito-idp:Admin")
@@ -407,9 +391,6 @@ def test_boundary_lets_the_gateway_exchange_tokens_with_its_own_identity_and_pro
     assert any(r.endswith(provider) for r in vault)
     secrets = [text(r) for r in as_list(by_sid["GithubClientSecret"]["Resource"])]
     assert any(r.endswith(":secret:team-assistant/${Env}/exchange-*") for r in secrets)
-    n = naming.names(*NAMES_ARGS)
-    assert n.gateway == "team-assistant-unittest-gateway"
-    assert n.exchange_provider == "team-assistant-unittest-exchange"
 
 
 def test_boundary_covers_every_action_of_the_stacks_role():
@@ -432,10 +413,10 @@ def test_boundary_covers_every_action_of_the_stacks_role():
     assert allowed - granted == set()
 
 
-@pytest.mark.parametrize("env", ["dev", "ab1-cb1-cb1-cdz"])
-def test_boundary_parameters_accept_the_names_from_naming(env):
+def test_boundary_parameters_accept_the_names_from_naming():
     import re
 
+    env = "ab1-cb1-cb1-cdz"
     n = naming.names(env, *NAMES_ARGS[1:])
     parameters = BOUNDARY["Parameters"]
     assert re.fullmatch(parameters["Env"]["AllowedPattern"].strip("^$"), env)

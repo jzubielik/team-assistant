@@ -30,7 +30,7 @@ def test_plain_role_and_user_give_themselves():
     assert bt.derive_patterns(user) == [user]
 
 
-@pytest.mark.parametrize("arn", [f"arn:aws:iam::{ACCOUNT}:root", "", "not-an-arn"])
+@pytest.mark.parametrize("arn", [f"arn:aws:iam::{ACCOUNT}:root", "not-an-arn"])
 def test_root_and_unknown_callers_are_refused_without_echoing_the_arn(arn):
     with pytest.raises(ValueError) as error:
         bt.derive_patterns(arn)

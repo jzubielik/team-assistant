@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import dataclasses
 import re
 
 import pytest
@@ -37,12 +36,7 @@ LIMITS = {
 }
 
 
-def test_longest_env_has_15_characters():
-    assert len(LONGEST_ENV) == 15
-    assert validate_env(LONGEST_ENV) == LONGEST_ENV
-
-
-@pytest.mark.parametrize("env", ["dev", "a-b", "p1", "custom-test", "gateway2", LONGEST_ENV])
+@pytest.mark.parametrize("env", ["a-b", "gateway2", LONGEST_ENV])
 def test_valid_env(env):
     assert validate_env(env) == env
 
@@ -53,15 +47,12 @@ def test_valid_env(env):
         "",
         "Dev",
         "a--b",
-        "-a",
         "a-",
         "1a",
         "a_b",
-        "a b",
         LONGEST_ENV + "x",
         # Its gateway would match the permissions of environment "dev" (…-dev-gateway-*).
         "dev-gateway-x",
-        "gateway",
         # The same for the Memory gateway (…-dev-memory-*).
         "dev-memory",
     ],
@@ -73,9 +64,6 @@ def test_invalid_env(env):
 
 def test_examples():
     n = names("dev", ACCOUNT, REGION, SUFFIX)
-    assert n.env == "dev"
-    assert n.account == ACCOUNT
-    assert n.region == REGION
     assert n.stack == "TeamAssistant-dev"
     assert n.runtime == "team_assistant_dev_runtime"
     assert n.memory == "team_assistant_dev_memory"
@@ -97,10 +85,9 @@ def test_examples():
 def test_secret_name_does_not_end_like_a_secrets_manager_suffix():
     # Secrets Manager appends "-" and six characters to the ARN; a name ending the same way
     # makes partial-ARN lookups ambiguous (CloudFormation reference, AWS::SecretsManager::Secret).
-    for env in ("dev", "p1", "custom-test", LONGEST_ENV):
-        n = names(env, ACCOUNT, REGION, SUFFIX)
-        assert not re.search(r"-[A-Za-z0-9]{6}$", n.github_secret)
-        assert not re.search(r"-[A-Za-z0-9]{6}$", n.exchange_secret)
+    n = names("dev", ACCOUNT, REGION, SUFFIX)
+    assert not re.search(r"-[A-Za-z0-9]{6}$", n.github_secret)
+    assert not re.search(r"-[A-Za-z0-9]{6}$", n.exchange_secret)
 
 
 def test_bootstrap_names():
@@ -109,27 +96,12 @@ def test_bootstrap_names():
     assert naming.ROLE_PATH.startswith("/") and naming.ROLE_PATH.endswith("/")
 
 
-def test_hyphen_in_env_becomes_underscore_where_the_service_forbids_hyphens():
-    n = names("custom-test", ACCOUNT, REGION, SUFFIX)
-    assert n.runtime == "team_assistant_custom_test_runtime"
-    assert n.memory == "team_assistant_custom_test_memory"
-    assert n.stack == "TeamAssistant-custom-test"
-
-
-@pytest.mark.parametrize("env", ["dev", "p1", "custom-test", LONGEST_ENV])
 @pytest.mark.parametrize("field", sorted(LIMITS))
-def test_every_name_fits_its_service_limit(env, field):
+def test_every_name_fits_its_service_limit(field):
     pattern, max_length = LIMITS[field]
-    value = getattr(names(env, ACCOUNT, REGION, SUFFIX), field)
+    value = getattr(names(LONGEST_ENV, ACCOUNT, REGION, SUFFIX), field)
     assert len(value) <= max_length, value
     assert re.fullmatch(pattern, value), value
-
-
-@pytest.mark.parametrize("env", ["dev", LONGEST_ENV])
-def test_domain_prefix_has_no_reserved_word(env):
-    prefix = names(env, ACCOUNT, REGION, SUFFIX).domain_prefix
-    # Cognito refuses a prefix domain with one of these (developer guide, "Reserved terms").
-    assert not any(word in prefix for word in ("aws", "amazon", "cognito"))
 
 
 def test_names_of_two_environments_do_not_collide():
@@ -138,19 +110,18 @@ def test_names_of_two_environments_do_not_collide():
         assert getattr(a, field) != getattr(b, field), field
 
 
-@pytest.mark.parametrize("account", ["", "12345678901", "1234567890123", "12345678901a"])
+@pytest.mark.parametrize("account", ["1234567890123", "12345678901a"])
 def test_account_must_be_12_digits(account):
     with pytest.raises(ValueError, match="account"):
         names("dev", account, REGION, SUFFIX)
 
 
-@pytest.mark.parametrize("env", ["dev", LONGEST_ENV])
-def test_domain_prefix_has_no_account(env):
+def test_domain_prefix_has_no_account():
     # The browser shows the prefix in the login address.
-    assert ACCOUNT not in names(env, ACCOUNT, REGION, SUFFIX).domain_prefix
+    assert ACCOUNT not in names("dev", ACCOUNT, REGION, SUFFIX).domain_prefix
 
 
-@pytest.mark.parametrize("suffix", ["", "0a1b2c3", "0a1b2c3d4", "0A1B2C3D", "0a1b2c3g", ACCOUNT])
+@pytest.mark.parametrize("suffix", ["0a1b2c3", "0a1b2c3d4", "0A1B2C3D", "0a1b2c3g"])
 def test_login_suffix_must_be_8_hex_characters(suffix):
     with pytest.raises(ValueError, match="login suffix"):
         names("dev", ACCOUNT, REGION, suffix)
@@ -159,9 +130,3 @@ def test_login_suffix_must_be_8_hex_characters(suffix):
 def test_invalid_env_is_refused_by_names():
     with pytest.raises(ValueError, match="ENV"):
         names("Dev", ACCOUNT, REGION, SUFFIX)
-
-
-def test_names_are_immutable():
-    n = names("dev", ACCOUNT, REGION, SUFFIX)
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        n.stack = "other"

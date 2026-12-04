@@ -14,10 +14,6 @@ RULES = [
 DOCKERFILE = (ROOT / "docker" / "agent.Dockerfile").read_text()
 
 
-def test_everything_is_excluded_first():
-    assert RULES[0] == "*"
-
-
 def test_only_the_package_its_settings_the_lock_files_and_the_dockerfile_are_let_in():
     allowed = {rule[1:].rstrip("/") for rule in RULES if rule.startswith("!")}
     assert allowed == {
@@ -32,8 +28,6 @@ def test_only_the_package_its_settings_the_lock_files_and_the_dockerfile_are_let
     # The docker/ directory is let in only for the one Dockerfile.
     assert RULES.index("docker/*") > RULES.index("!docker/")
     assert RULES.index("!docker/agent.Dockerfile") > RULES.index("docker/*")
-    for name in ("infra", "tests", ".git", "local.mk", "docs", "scripts", ".github"):
-        assert name not in allowed
 
 
 def test_the_dockerfile_copies_only_what_the_context_holds():

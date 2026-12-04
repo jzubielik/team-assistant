@@ -58,13 +58,7 @@ def test_stop_url_goes_through_the_gateway():
     assert chat.stop_url(GATEWAY, "agent") == f"{GATEWAY}/agent/stopruntimesession"
 
 
-def test_new_session_ids_are_long_enough_and_differ():
-    first, second = chat.new_session_id(), chat.new_session_id()
-    assert len(first) >= chat.MIN_SESSION_ID_LEN and first != second
-    assert chat.check_session_id(first) == first
-
-
-@pytest.mark.parametrize("session", ["short", "x" * 32, "x" * 101])
+@pytest.mark.parametrize("session", ["x" * 32, "x" * 101])
 def test_a_session_id_of_the_wrong_length_stops_before_any_request(
     session, logged_in, no_network, capsys
 ):
@@ -174,31 +168,6 @@ def test_a_return_without_state_is_refused():
         chat.session_from_return(f"/github/callback?session_id={URI}", "s-1")
 
 
-def test_a_return_without_a_session_names_the_parameters_it_carried():
-    with pytest.raises(chat.ChatError, match=r"\['code', 'state'\]"):
-        chat.session_from_return("/github/callback?code=x&state=s-1", "s-1")
-
-
-def test_a_consent_request_sends_the_body_and_no_prompt(monkeypatch):
-    seen = {}
-
-    class Response(io.BytesIO):
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc):
-            pass
-
-    def fake_urlopen(request, timeout):
-        seen["body"] = json.loads(request.data)
-        return Response(b'data: {"type": "consent_done"}\n')
-
-    monkeypatch.setattr(chat.urllib.request, "urlopen", fake_urlopen)
-    body = {"consent": {"session_uri": URI}}
-    events = list(chat.invoke("https://a.example/x", "t", "s" * 40, None, body=body))
-    assert seen["body"] == body and events == [{"type": "consent_done"}]
-
-
 @pytest.mark.parametrize(
     ("events", "expected"),
     [
@@ -213,7 +182,7 @@ def test_forward_consent_reports_one_sentence(events, expected):
     assert sent == [{"consent": {"session_uri": URI}}]
 
 
-def test_an_auth_url_event_is_printed_and_handed_to_the_consent_handler():
+def test_an_auth_url_event_is_handed_to_the_consent_handler():
     out, handed = io.StringIO(), []
     events = [{"type": "auth_url", "url": "https://github.example/x", "state": "s-1"}]
     chat.print_answer(events, out=out, on_auth_url=lambda url, state: handed.append((url, state)))

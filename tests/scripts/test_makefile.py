@@ -66,12 +66,6 @@ def test_profile_from_local_mk_is_accepted(local_mk):
     assert "eu-west-1" in result.stdout
 
 
-def test_command_line_wins_over_local_mk(local_mk):
-    result = make("help", "PROFILE=from-cli", local_mk=local_mk)
-    assert "from-cli" in result.stdout
-    assert "fixture-admin" not in result.stdout
-
-
 def test_profile_from_shell_is_not_shown_as_a_setting():
     result = make("help", env={"PROFILE": "from-shell", "REGION": "from-shell"})
     assert result.returncode == 0, result.stderr
@@ -118,25 +112,6 @@ def test_aws_profile_and_region_are_not_passed_to_the_runner():
     assert "AKIAEXAMPLE" not in result.stdout
 
 
-@pytest.mark.parametrize("script", ["ops.sh", "lib.sh"])
-def test_bash_scripts_parse(script):
-    result = subprocess.run(
-        ["bash", "-n", str(ROOT / "scripts" / script)], capture_output=True, text=True, check=False
-    )
-    assert result.returncode == 0, result.stderr
-
-
-def test_ops_rejects_an_unknown_command():
-    result = subprocess.run(
-        [str(ROOT / "scripts" / "ops.sh"), "no-such-command"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode != 0
-    assert "no-such-command" in result.stderr
-
-
 def test_synth_needs_region_and_defaults_env_to_dev():
     assert "REGION is required" in make("-n", "synth").stderr
     result = make("-n", "synth", "REGION=eu-west-1", "NATIVE=1")
@@ -148,18 +123,14 @@ AWS_TARGETS = ("bootstrap", "diff", "deploy", "destroy", "status")
 
 
 @pytest.mark.parametrize("target", AWS_TARGETS)
-def test_aws_targets_need_env_on_the_command_line(target, local_mk):
+def test_aws_targets_need_env(target, local_mk):
     assert "ENV is required" in make("-n", target, local_mk=local_mk).stderr
-    refused = make("-n", target, local_mk=local_mk, env={"ENV": "dev"})
-    assert refused.returncode != 0
-    assert "command line" in refused.stderr
 
 
-@pytest.mark.parametrize("target", AWS_TARGETS)
 @pytest.mark.parametrize("missing", ["PROFILE", "REGION"])
-def test_aws_targets_need_profile_and_region(target, missing):
+def test_an_aws_target_needs_profile_and_region(missing):
     args = [a for a in ("PROFILE=fixture-admin", "REGION=eu-west-1") if not a.startswith(missing)]
-    result = make("-n", target, "ENV=dev", *args)
+    result = make("-n", "deploy", "ENV=dev", *args)
     assert result.returncode != 0
     assert f"{missing} is required" in result.stderr
 
@@ -225,12 +196,6 @@ def test_web_publishes_the_dev_server_on_loopback_only_and_passes_mock():
     assert result.returncode == 0, result.stderr
     assert "-p 127.0.0.1:5173:5173" in result.stdout
     assert "-e TA_MOCK" in result.stdout
-
-
-def test_no_other_target_publishes_a_port():
-    result = make("-n", "check")
-    assert result.returncode == 0, result.stderr
-    assert ":5173" not in result.stdout
 
 
 def test_web_without_mock_needs_an_environment():

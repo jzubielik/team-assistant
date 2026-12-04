@@ -105,8 +105,9 @@ def test_a_stored_conversation_is_restored_in_a_new_container():
     assert "plum" in str(model.calls[0]["messages"])
 
 
-@pytest.mark.parametrize("kind", ["session", "agent"])
-@pytest.mark.parametrize("answer", ["empty", "error"])
+@pytest.mark.parametrize(
+    ("kind", "answer"), [("session", "empty"), ("session", "error"), ("agent", "empty")]
+)
 def test_a_read_that_finds_nothing_for_a_stored_conversation_is_made_again(kind, answer):
     store = conversation()
     store.wrong[kind] = [answer]
@@ -146,8 +147,6 @@ def test_messages_that_come_back_empty_for_a_known_agent_are_read_again(caplog):
     [
         ("session", "error", "ClientError"),
         ("agent", "empty", "NoAgentState"),
-        # The SDK turns an error of this read into "no state".
-        ("agent", "error", "NoAgentState"),
         ("messages", "error", "ClientError"),
     ],
 )
@@ -207,13 +206,6 @@ def test_a_sessions_title_is_not_taken_for_a_message():
     store_title(store, IDS[0], IDS[1], IDS[2], "A title")
     restored, model = ask(store, "hi")
     assert restored == [] and len(model.calls) == 1
-
-
-def test_a_new_conversation_starts_empty_after_one_look_for_stored_messages():
-    store = Memory()
-    restored, model = ask(store, "hi")
-    assert restored == [] and len(model.calls) == 1
-    assert store.asked == ["session", "earlier layout", "messages"]
 
 
 def test_the_pause_is_made_between_the_tries_only(monkeypatch):

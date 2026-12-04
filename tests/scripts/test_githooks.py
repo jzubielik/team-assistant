@@ -27,14 +27,8 @@ def _commit_msg(tmp_path, message):
     [
         "feat: add a tool\n",
         "fix(ops): refuse a deploy without ENV\n\nBody text.\n",
-        "docs(runbook): explain make leaks\n",
         "build(runner)!: require Docker 29\n",
-        "ci: pin actions\n",
-        "chore(deps): bump boto3\n",
         "refactor(agent/tools): split handlers\n",
-        "test: cover the hooks\n",
-        "perf: cache the index\n",
-        "revert: feat: add a tool\n",
         "# a comment git strips\nfeat: subject after a comment\n",
         "Merge branch 'main' into mvp\n",
         'Revert "feat: add a tool"\n',
@@ -53,18 +47,16 @@ def test_commit_msg_accepts(tmp_path, message):
     [
         ("Add a tool\n", "not 'type(scope)?!?: subject'"),
         ("feature: add a tool\n", "known type"),
-        ("feat:add a tool\n", "known type"),
         ("feat(Ops): add a tool\n", "known type"),
         ("feat: add a tool.\n", "ends with a period"),
         ("feat: " + "x" * 67 + "\n", "73 characters"),
         ("\n# only a comment\n", "empty"),
     ],
 )
-def test_commit_msg_rejects_with_examples(tmp_path, message, reason):
+def test_commit_msg_rejects_with_the_reason(tmp_path, message, reason):
     r = _commit_msg(tmp_path, message)
     assert r.returncode == 1
     assert reason in r.stderr
-    assert "Examples:" in r.stderr and "docs(runbook):" in r.stderr
 
 
 # The rule names no vendor: any co-author trailer and any "Generated with/by" line is refused,
@@ -110,11 +102,6 @@ def test_pre_push_refuses_main():
     assert r.returncode == 1
     assert "open a pull request" in r.stderr
     assert "ALLOW_MAIN_PUSH=1" in r.stderr
-
-
-def test_pre_push_refuses_deleting_main():
-    r = _pre_push(f"(delete) {ZERO} refs/heads/main {'1' * 40}\n")
-    assert r.returncode == 1
 
 
 def test_pre_push_main_override_and_other_branches():

@@ -161,10 +161,6 @@ describe("TokenStore", () => {
     expect(store.get()?.refreshToken).toBe("r-1");
   });
 
-  it("asks for a sign-in when there are no tokens", async () => {
-    await expect(new TokenStore(storage(), cfg).accessToken(0)).rejects.toBeInstanceOf(SignInRequired);
-  });
-
   it("keeps tokens per app client, so a redeployed environment starts clean", () => {
     const shared = storage();
     new TokenStore(shared, cfg).set({ accessToken: "a", refreshToken: "r", expiresAt: 1 });

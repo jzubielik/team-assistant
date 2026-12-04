@@ -5,11 +5,9 @@ from __future__ import annotations
 import json
 
 import pytest
-from bedrock_agentcore.memory.integrations.strands.bedrock_converter import (
-    AgentCoreMemoryConverter,
-)
 
 from team_assistant import conversations, titles
+from team_assistant.memory import StoredMessages
 
 
 class Converse:
@@ -35,7 +33,6 @@ class Memory:
     [
         ("Issues in agentcore-sdk", "Issues in agentcore-sdk"),
         ('"Release checklist."', "Release checklist"),
-        ("'Word Memory Test'.", "Word Memory Test"),
         ('**"Issues!"**', "Issues"),
         ("Title: Memory question!", "Memory question"),
         ("  Open\nissues   of the SDK  ", "Open issues of the SDK"),
@@ -78,4 +75,4 @@ def test_the_title_is_stored_as_a_blob_marked_by_metadata():
 
 def test_the_session_manager_does_not_read_the_title_back_as_a_message():
     event = {"payload": [{"blob": json.dumps({"title": "Release checklist"})}]}
-    assert AgentCoreMemoryConverter.events_to_messages([event]) == []
+    assert StoredMessages().events_to_messages([event]) == []

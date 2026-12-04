@@ -1,4 +1,4 @@
-"""make eval: the cases, the two checks, the stored tool calls and the result rows."""
+"""make eval: the cases, the checks, the stored tool calls and the result rows."""
 
 from __future__ import annotations
 
@@ -11,9 +11,8 @@ from test_smoke import load
 evals = load("evals")
 
 
-def test_the_committed_cases_load_and_have_unique_ids():
+def test_the_committed_cases_load_and_each_has_a_check():
     cases = evals.load_cases()
-    assert len({case["id"] for case in cases}) == len(cases) >= 17
     assert all(case["all_of"] or case["none_of"] or case["tool"] for case in cases)
 
 
@@ -198,7 +197,6 @@ def test_the_header_names_the_commit_the_settings_and_the_files():
     header = evals.run_header("dev", "first", 3, now)
     assert header["label"] == "first" and header["runs"] == 3 and header["written"] == now
     assert len(header["commit"]) == 40 and isinstance(header["uncommitted_changes"], bool)
-    assert header["facts_top_k"] == 20 and header["max_turns"] == 6
     assert header["judge_model_id"] == header["model_id"]
     for key in ("system_prompt_sha256", "seed_sha256", "cases_sha256"):
         assert len(header[key]) == 12

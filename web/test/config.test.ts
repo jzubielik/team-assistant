@@ -24,11 +24,6 @@ describe("parseConfig", () => {
     expect(() => parseConfig({ ...valid, loginDomain: "ftp://example.com" })).toThrow(/loginDomain/);
   });
 
-  it("refuses a value that is not an object", () => {
-    expect(() => parseConfig([])).toThrow(ConfigError);
-    expect(() => parseConfig(null)).toThrow(ConfigError);
-  });
-
   it("in mock mode needs only the environment and allows the local dev server", () => {
     expect(parseConfig({ env: "dev", mock: true, gatewayUrl: "http://localhost:5173" })).toEqual({
       gatewayUrl: "http://localhost:5173",

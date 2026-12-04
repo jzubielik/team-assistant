@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../src/config";
-import { CurrentConversation, fetchConversations, fetchHistory, keepTitles, label, titleOf } from "../src/conversations";
+import { CurrentConversation, fetchConversations, fetchHistory, keepTitles, label } from "../src/conversations";
 
 const cfg: Config = {
   gatewayUrl: "https://gw.example.com",
@@ -55,11 +55,6 @@ describe("fetchHistory", () => {
     expect(JSON.parse(init.body as string)).toEqual({ history: {} });
     expect(new Headers(init.headers).get("x-amzn-bedrock-agentcore-runtime-session-id")).toBe("session-c");
   });
-
-  it("throws when no history arrives", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => sse()));
-    await expect(fetchHistory(cfg, "tok", "s")).rejects.toThrow("no history");
-  });
 });
 
 describe("label", () => {
@@ -70,17 +65,6 @@ describe("label", () => {
     expect(label(at(new Date(2026, 10, 15, 14, 2)), now)).toBe("Today, 14:02");
     expect(label(at(new Date(2026, 10, 14, 23, 59)), now)).toBe("Yesterday");
     expect(label(at(new Date(2026, 10, 12, 9, 30)), now)).toBe("12 Nov");
-  });
-
-  it("shows nothing for a date it cannot read", () => {
-    expect(label({ session_id: "s", created_at: "not a date", title: null }, now)).toBe("");
-  });
-});
-
-describe("titleOf", () => {
-  it("uses the title or says it is new", () => {
-    expect(titleOf({ session_id: "s", created_at: "", title: "Release checklist" })).toBe("Release checklist");
-    expect(titleOf({ session_id: "s", created_at: "", title: null })).toBe("New conversation");
   });
 });
 

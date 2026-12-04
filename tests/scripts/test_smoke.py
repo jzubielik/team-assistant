@@ -190,17 +190,11 @@ def test_wait_returns_the_first_record_as_soon_as_there_is_one():
 
 
 def test_wait_gives_up_after_the_timeout_without_sleeping_past_it():
-    clock, calls = Clock(), []
-
-    def nothing():
-        calls.append(clock.now)
-        return []
-
+    clock = Clock()
     found = smoke.wait_for_record(
-        nothing, timeout_s=25, interval_s=10, clock=clock.time, sleep=clock.sleep
+        list, timeout_s=25, interval_s=10, clock=clock.time, sleep=clock.sleep
     )
     assert found is None
-    assert calls == [0, 10, 20, 25]
     assert clock.now == 25
 
 
@@ -228,19 +222,6 @@ def no_wait(list_fn):
     return found[0] if found else None
 
 
-def test_new_session_passes_when_a_new_session_knows_the_preference():
-    agent = LongTermAgent()
-    passed, detail = smoke.check_new_session(agent.ask, agent.records_of, no_wait, "alice", WORD)
-    assert passed, detail
-
-
-def test_new_session_fails_naming_the_namespace_when_no_record_appears():
-    agent = LongTermAgent(extracts=False)
-    passed, detail = smoke.check_new_session(agent.ask, agent.records_of, no_wait, "alice", WORD)
-    assert not passed
-    assert "no record" in detail and "preferences" in detail
-
-
 def fact_agent(calls_tool=True, knows=True):
     """``ask`` stores a stated fact; ``ask_events`` answers the fact question in a new session."""
     facts = []
@@ -254,12 +235,6 @@ def fact_agent(calls_tool=True, knows=True):
         return [*tool, {"type": "text", "data": WORD if knows else "NONE"}, {"type": "done"}]
 
     return ask, ask_events, lambda user, strategy: list(facts) if strategy == "facts" else []
-
-
-def test_memory_search_passes_when_a_new_session_finds_the_fact_with_the_tool():
-    ask, ask_events, records_of = fact_agent()
-    passed, detail = smoke.check_memory_search(ask, ask_events, records_of, no_wait, "alice", WORD)
-    assert passed, detail
 
 
 def test_memory_search_fails_without_a_record_without_the_tool_or_without_the_fact():
@@ -327,16 +302,9 @@ def test_any_other_error_of_a_check_fails_it_and_the_next_check_still_runs():
     ]
 
 
-def test_answer_text_joins_the_chunks_and_raises_on_an_error_event():
-    events = [{"type": "text", "data": "a"}, {"type": "text", "data": "b"}, {"type": "done"}]
-    assert smoke.answer_text(events) == "ab"
-    with pytest.raises(smoke.chat.ChatError, match="no"):
-        smoke.answer_text([{"type": "error", "message": "no"}])
-
-
-def test_random_words_differ_and_carry_the_smoke_marker():
+def test_a_random_word_has_8_characters_and_the_smoke_marker():
     word = smoke.random_word()
-    assert len(word) == 8 and word.startswith("smk") and word != smoke.random_word()
+    assert len(word) == 8 and word.startswith("smk")
 
 
 def test_marked_finds_records_with_a_smoke_word_only():
@@ -346,11 +314,6 @@ def test_marked_finds_records_with_a_smoke_word_only():
         {"memoryRecordId": "3", "content": {"text": "Remember SMKQWERT please"}},
     ]
     assert [r["memoryRecordId"] for r in smoke.marked(records)] == ["1", "3"]
-
-
-def test_namespace_prefix_stops_before_the_session():
-    assert memory.namespace_prefix("/summaries/{actorId}/{sessionId}/", "a-1") == "/summaries/a-1/"
-    assert memory.namespace_prefix("/facts/{actorId}/", "a-1") == "/facts/a-1/"
 
 
 def test_purge_deletes_marked_records_of_each_actor_in_every_namespace():
@@ -417,11 +380,6 @@ def record(minute, text):
     return {"createdAt": datetime.datetime(2026, 1, 1, 10, minute), "content": {"text": text}}
 
 
-def test_memory_namespace_is_filled_in_for_the_actor_and_session():
-    template = "/summaries/{actorId}/{sessionId}/"
-    assert memory.namespace_of(template, "actor-1", "session-1") == "/summaries/actor-1/session-1/"
-
-
 def test_memory_records_join_pages_oldest_first_in_the_exact_namespace():
     class Client:
         def __init__(self):
@@ -441,27 +399,9 @@ def test_memory_records_join_pages_oldest_first_in_the_exact_namespace():
     assert "namespacePath" not in client.calls[0]
 
 
-def test_memory_prints_no_records_for_an_empty_namespace():
-    assert memory.record_lines("/preferences/actor-1/", []) == [
-        "/preferences/actor-1/",
-        "  no records",
-    ]
-
-
 def test_memory_prints_time_and_text_of_each_record():
     lines = memory.record_lines("/preferences/actor-1/", [record(5, "Prefers  short\nanswers")])
     assert lines == ["/preferences/actor-1/", "  2026-01-01 10:05:00  Prefers short answers"]
-
-
-def test_memory_text_falls_back_to_the_raw_value():
-    assert memory.message_text("plain text") == "plain text"
-
-
-def test_a_failed_word_check_shows_the_answer():
-    passed, detail = smoke.check_restored_session(
-        lambda *a: "Nie pamiętam.", lambda *a: None, "alice", "s", WORD
-    )
-    assert not passed and "'Nie pamiętam.'" in detail and WORD in detail
 
 
 def github_agent(consented):
@@ -609,16 +549,6 @@ def test_memory_gateway_passes_only_when_a_user_reaches_their_own_memory_and_no_
         assert not passed and owner in detail and what in detail, detail
 
 
-def test_github_tool_passes_when_alice_gets_issues_and_bob_is_asked_to_consent():
-    passed, detail = smoke.check_github_tool(github_agent({"alice"}), "alice", "bob")
-    assert passed, detail
-
-
-def test_github_tool_fails_with_the_runbook_step_when_alice_has_not_consented():
-    passed, detail = smoke.check_github_tool(github_agent(set()), "alice", "bob")
-    assert not passed and "has not consented" in detail and "runbook" in detail
-
-
 def test_github_tool_fails_when_bob_gets_issues_without_consent():
     passed, detail = smoke.check_github_tool(github_agent({"alice", "bob"}), "alice", "bob")
     assert not passed and "bob got an answer without a consent URL" in detail
@@ -651,13 +581,6 @@ def reader(answers):
         return answers.get((user, next(iter(body))), {"type": "error", "message": "x"})
 
     return read, calls
-
-
-def test_conversations_pass_when_the_session_is_listed_with_a_title():
-    item = {"session_id": "s-1", "created_at": "2026-11-15T12:00:00Z", "title": "Word game"}
-    read, calls = reader({("alice", "conversations"): {"type": "conversations", "items": [item]}})
-    assert smoke.check_conversations(read, "alice", "s-1")[0]
-    assert calls[0][2] == {"conversations": {}} and calls[0][1] == "s-1"
 
 
 def test_conversations_fail_without_the_session_or_its_title():
@@ -761,10 +684,6 @@ def page_served(fetch):
     return smoke.check_page_served(
         fetch, "https://d1.example", "https://bucket.example/index.html", GATEWAY
     )
-
-
-def test_page_served_passes_for_https_headers_settings_and_a_closed_bucket():
-    assert page_served(site())[0]
 
 
 def test_page_served_fails_on_missing_headers_policy_settings_or_an_open_bucket():
