@@ -30,7 +30,7 @@ https://github.com/user-attachments/assets/41862dc0-2811-4d38-b5fb-035fe27bb614
 - **Static web page.** S3 behind CloudFront: sign-in with Cognito, streamed Markdown
   answers, GitHub consent in the chat, list of earlier conversations.
 - **Operation through `make`.** Every operation is a `make` target that runs in a pinned
-  tool image. `make smoke` runs 19 end-to-end checks of a deployed environment.
+  tool image. `make smoke` runs 20 end-to-end checks of a deployed environment.
   `make destroy` deletes the environment.
 
 ## Architecture

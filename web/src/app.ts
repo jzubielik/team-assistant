@@ -5,7 +5,14 @@ import { invoke, newSessionId, stopSession } from "./agent";
 import { SignInRequired } from "./auth";
 import type { Config } from "./config";
 import { CONSENT_CHANNEL, type ConsentReturn, acceptReturn, asReturn } from "./consent";
-import { CurrentConversation, fetchConversations, fetchHistory, keepTitles, titleOf } from "./conversations";
+import {
+  CurrentConversation,
+  deleteConversation,
+  fetchConversations,
+  fetchHistory,
+  keepTitles,
+  titleOf,
+} from "./conversations";
 import type { AgentEvent, ConversationItem } from "./events";
 import { AnswerView, ChatView } from "./ui/chat";
 import { ConsentCard } from "./ui/consentCard";
@@ -221,9 +228,40 @@ export class App {
   }
 
   private drawList(): void {
-    renderConversations(this.layout.conversations, this.items, this.started ? this.sessionId : null, (item) =>
-      void this.open(item.session_id),
+    renderConversations(
+      this.layout.conversations,
+      this.items,
+      this.started ? this.sessionId : null,
+      (item) => void this.open(item.session_id),
+      (item) => void this.remove(item.session_id),
     );
+  }
+
+  // The request runs in the conversation's own runtime session, which is stopped afterwards.
+  private async remove(sessionId: string): Promise<void> {
+    if (this.busy) return;
+    this.setBusy(true);
+    try {
+      const token = await this.auth.token();
+      await deleteConversation(this.cfg, token, sessionId);
+      void stopSession(this.cfg, token, sessionId);
+      this.items = this.items.filter((i) => i.session_id !== sessionId);
+      this.titles.delete(sessionId);
+    } catch (error) {
+      const message = error instanceof SignInRequired ? tokenTrouble(error) : (error as Error).message;
+      this.chat.notice(`The conversation could not be deleted: ${message}`);
+      this.drawList();
+      return;
+    } finally {
+      this.setBusy(false);
+    }
+    if (this.started && sessionId === this.sessionId) {
+      // Already stopped: newConversation must not stop it again.
+      this.started = false;
+      this.newConversation();
+    } else {
+      this.drawList();
+    }
   }
 
   private async endSession(): Promise<void> {

@@ -195,6 +195,59 @@ button:disabled {
   font-size: 11.5px;
   color: #9a94cc;
 }
+.conversation-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+}
+.conversation-row .conversation {
+  flex: 1;
+  min-width: 0;
+}
+.conversation-row .delete {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: transparent;
+  color: #9a94cc;
+  font-size: 16px;
+  line-height: 1;
+  opacity: 0;
+}
+.conversation-row:hover .delete,
+.conversation-row .delete:focus-visible {
+  opacity: 1;
+}
+.conversation-row .delete:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+.delete-confirm {
+  width: 100%;
+  padding: 10px 12px;
+  margin-bottom: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #d8d3fb;
+  font-size: 12.5px;
+}
+.delete-confirm p {
+  margin: 0 0 8px;
+}
+.delete-confirm button {
+  padding: 5px 10px;
+  margin-right: 6px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.delete-confirm .confirm-delete {
+  background: #dc2626;
+  color: #fff;
+}
+.delete-confirm .cancel-delete {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
 .side .empty-list {
   margin: 0 8px;
   font-size: 13px;

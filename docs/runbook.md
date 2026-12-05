@@ -30,7 +30,7 @@ environment.
 | `chat` | Interactive conversation as a user | Yes |
 | `ask` | 1 question as a user | Yes |
 | `memory` | Show the stored messages and long-term records of a user | Yes |
-| `smoke` | 19 end-to-end checks of the deployed environment | Yes |
+| `smoke` | 20 end-to-end checks of the deployed environment | Yes |
 | `seed` | Store scripted conversations in a user's memory | Yes |
 | `eval` | Ask the cases of `scripts/evals.toml` and record the answers | Yes |
 | `compare` | Compare 2 results of `eval` | No |
@@ -93,7 +93,7 @@ make github ENV=dev
   1. Creates the stack `team-assistant-<env>-boundary`.
   2. Deploys the stack `TeamAssistant-<env>`. CDK builds the agent image, pushes the image to
      the bootstrap's image repository, lists IAM changes and asks for confirmation.
-  3. Creates and deletes 2 access rules of the Memory gateway (docs/adr/0008).
+  3. Creates and deletes 4 access rules of the Memory gateway (docs/adr/0008).
   4. Registers the GitHub return URLs on the Runtime's workload identity.
   5. Builds the page, writes `config.json` (gateway URL, login domain, login client id,
      audience, environment name) from the stack outputs and uploads the page.
@@ -153,7 +153,7 @@ make compare A=<result> B=<result>
 `make smoke`:
 
 - Requires saved logins of alice and bob.
-- Prints 19 lines, each `PASS` or `FAIL` with the name of the check and a reason.
+- Prints 20 lines, each `PASS` or `FAIL` with the name of the check and a reason.
 - Each check of long-term memory waits up to 300 s for a record.
 - Creates long-term records for alice and bob. Every word that `make smoke` stores starts
   with `smk`. At the start and at the end of a run, `make smoke` deletes the records that

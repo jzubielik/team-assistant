@@ -39,6 +39,9 @@ export interface HistoryEvent {
   type: "history";
   turns: Turn[];
 }
+export interface DeletedEvent {
+  type: "deleted";
+}
 
 export type AgentEvent =
   | TextEvent
@@ -47,7 +50,8 @@ export type AgentEvent =
   | AgentErrorEvent
   | ConsentDoneEvent
   | ConversationsEvent
-  | HistoryEvent;
+  | HistoryEvent
+  | DeletedEvent;
 
 export const UNREADABLE = "unreadable event from the agent";
 // The runtime library sends {"error": <exception text>} when agent code raises. The text can
@@ -97,6 +101,8 @@ export function toEvent(value: unknown): AgentEvent | null {
       return isString(value.message) ? { type: "error", message: value.message } : unreadable;
     case "consent_done":
       return { type: "consent_done" };
+    case "deleted":
+      return { type: "deleted" };
     case "conversations":
       return Array.isArray(value.items) && value.items.every(isItem)
         ? {

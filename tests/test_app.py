@@ -431,7 +431,14 @@ class MemoryReader:
 
     def list_events(self, **kwargs):
         self.calls.append(("list_events", kwargs))
-        return {"events": []}
+        return {"events": [{"eventId": "e-1"}] if "includePayloads" not in kwargs else []}
+
+    def delete_event(self, **kwargs):
+        self.calls.append(("delete_event", kwargs))
+
+    def list_memory_records(self, **kwargs):
+        self.calls.append(("list_memory_records", kwargs))
+        return {"memoryRecordSummaries": []}
 
 
 def read_run(payload, context, managers, reader):
@@ -460,6 +467,15 @@ def test_history_is_read_from_the_requests_session_for_the_tokens_user(
     assert events == [{"type": "history", "turns": []}]
     (call,) = reader.calls
     assert call[1]["sessionId"] == context.session_id and call[1]["actorId"] == "u-1"
+
+
+def test_delete_removes_the_requests_session_of_the_tokens_user(context, managers, agent_env):
+    reader = MemoryReader()
+    events = read_run({"delete": {"session_id": "other"}}, context, managers, reader)
+    assert events == [{"type": "deleted"}]
+    (deleted,) = [c[1] for c in reader.calls if c[0] == "delete_event"]
+    assert deleted["sessionId"] == context.session_id and deleted["actorId"] == "u-1"
+    assert managers.built == []
 
 
 def test_a_refused_read_names_only_the_services_error_code(context, managers, agent_env, caplog):

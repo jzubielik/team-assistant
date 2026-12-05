@@ -65,6 +65,8 @@ function json(res: ServerResponse, status: number, value: unknown): void {
 
 class MockAgent {
   private sessions = new Map<string, Session>();
+  // Seeded conversations deleted in this run of the server.
+  private deleted = new Set<string>();
   private consented = false;
   private waiting = new Set<() => void>();
 
@@ -100,6 +102,10 @@ class MockAgent {
       await send({ type: "conversations", items: this.items() });
     } else if ("history" in body) {
       await send({ type: "history", turns: this.turns(sessionId) });
+    } else if ("delete" in body) {
+      this.sessions.delete(sessionId);
+      this.deleted.add(sessionId);
+      await send({ type: "deleted" });
     } else if ("prompt" in body && typeof body.prompt === "string" && body.prompt.trim()) {
       await this.prompt(sessionId, body.prompt, send, () => open);
     } else {
@@ -185,7 +191,7 @@ class MockAgent {
       created_at: s.created_at,
       title: s.title,
     }));
-    return [...seeded, ...live];
+    return [...seeded, ...live].filter((item) => !this.deleted.has(item.session_id as string));
   }
 
   private turns(sessionId: string): Turn[] {

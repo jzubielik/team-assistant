@@ -29,6 +29,7 @@ LIMITS = {
     "memory_gateway": (r"([0-9a-zA-Z][-]?){1,48}", 48),
     "policy_engine": (r"[A-Za-z][A-Za-z0-9_]{0,47}", 48),
     "token_claims": (r"[a-zA-Z0-9-_]+", 64),
+    "memory_guard": (r"[a-zA-Z0-9-_]+", 64),
     "web_bucket": (r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", 63),
     "guardrail": (r"[0-9a-zA-Z_-]+", 50),
     "audience": (r"[\x21\x23-\x5B\x5D-\x7E]+", 256),
@@ -79,6 +80,7 @@ def test_examples():
     assert n.memory_gateway == "team-assistant-dev-memory"
     assert n.policy_engine == "team_assistant_dev_memory"
     assert n.token_claims == "team-assistant-dev-token-claims"
+    assert n.memory_guard == "team-assistant-dev-memory-guard"
 
 
 def test_secret_name_does_not_end_like_a_secrets_manager_suffix():

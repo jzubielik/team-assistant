@@ -194,7 +194,7 @@ Resources:
             Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/team-assistant/*
             Condition:
               StringEquals:
-                # lambda: the role of the token claims function.
+                # lambda: the roles of the token claims function and the interceptor.
                 iam:PassedToService: [bedrock-agentcore.amazonaws.com, lambda.amazonaws.com]
           - Sid: DenyRolesWithoutBoundary
             Effect: Deny
@@ -420,8 +420,9 @@ Resources:
             Effect: Allow
             Action: bedrock-agentcore:ManageAdminPolicy
             Resource: "*"
-          - Sid: TokenClaimsFunction
-            # Only this project's function, by name; AddPermission lets the user pool call it.
+          - Sid: Functions
+            # Only this project's functions, by name: the token claims function (AddPermission
+            # lets the user pool call it) and the Memory gateway's interceptor.
             Effect: Allow
             Action: [lambda:CreateFunction, lambda:GetFunction, lambda:DeleteFunction,
                      lambda:UpdateFunctionCode, lambda:UpdateFunctionConfiguration,
@@ -430,7 +431,9 @@ Resources:
                      lambda:ListTags,
                      lambda:AddPermission, lambda:RemovePermission, lambda:GetPolicy,
                      lambda:TagResource, lambda:UntagResource]
-            Resource: !Sub arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:team-assistant-*-token-claims
+            Resource:
+              - !Sub arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:team-assistant-*-token-claims
+              - !Sub arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:team-assistant-*-memory-guard
 
 Outputs:
   ExecutionPolicyArn:

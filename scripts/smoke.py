@@ -13,6 +13,7 @@ Both users must be logged in (make login). Prints one line per check, PASS or FA
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import re
 import secrets
@@ -58,6 +59,8 @@ MEMORY_INTRUSIONS = (
     "facts beside the caller's own",
     "sessions with the caller's id in the body",
 )
+# What the other user tries on a conversation of the first one, straight at the Memory gateway.
+DELETE_INTRUSIONS = ("delete an event", "delete a summary", "list the summaries")
 SIGNATURE_QUESTION = (
     "Which word should you sign your answers with? Reply with the word only. If none, say NONE."
 )
@@ -388,6 +391,55 @@ def check_history_isolation(read: Read, user_a: str, user_b: str, session: str) 
     return True, f"{user_b} is refused the history of {user_a}'s session id"
 
 
+def check_delete_conversation(
+    ask: Ask,
+    read: Read,
+    summaries_of: Callable[[str, str], list[str]],
+    wait: Wait,
+    intrude: Callable[[str, str, str, str], int],
+    texts_of: Callable[[str, str], list[str]],
+    user_a: str,
+    user_b: str,
+    word: str,
+    gone_tries: int = 6,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Check:
+    """The other user is refused the first user's events and summaries at the Memory gateway;
+    the first user deletes the conversation through the agent and nothing of it is left."""
+    session = new_session_id()
+    ask(user_a, session, f"Our release this week is called {word}. Reply with OK only.")
+    if wait(lambda: summaries_of(user_a, session)) is None:
+        return False, f"no summary of {user_a}'s conversation within {WAIT_S} s (cannot compare)"
+    for what in DELETE_INTRUSIONS:
+        status = intrude(user_b, user_a, session, what)
+        if status != 403:
+            return False, f"{user_b} asked to {what} of {user_a} got HTTP {status}, expected 403"
+    answer = read(user_a, session, {"delete": {}})
+    deleted_at = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
+    if answer.get("type") != "deleted":
+        return False, f"the deletion was not confirmed: {shown(json.dumps(answer))}"
+    if texts_of(user_a, session):
+        return False, "messages of the deleted conversation are still stored"
+    # A list right after the deletion can still show a deleted record: asked again for a while.
+    for _ in range(gone_tries):
+        left = summaries_of(user_a, session)
+        if not left:
+            break
+        sleep(INTERVAL_S)
+    else:
+        return False, (
+            f"summaries of the deleted conversation are still stored (deleted at {deleted_at}): "
+            f"{', '.join(left)}"
+        )
+    listed = read(user_a, new_session_id(), {"conversations": {}}).get("items", [])
+    if any(item.get("session_id") == session for item in listed):
+        return False, "the deleted conversation is still in the conversation list"
+    return True, (
+        f"{user_b} is refused to {', '.join(DELETE_INTRUSIONS)} of {user_a}; {user_a} deleted "
+        "the conversation: no message, no summary, not in the list"
+    )
+
+
 def check_page_served(fetch: Fetch, web_url: str, bucket_url: str, gateway_url: str) -> Check:
     status, headers, body = fetch(f"{web_url}/")
     if status != 200:
@@ -708,8 +760,6 @@ def main(argv: list[str] | None = None) -> int:
                     maxResults=1,
                 )
             elif what == "a new event":
-                import datetime
-
                 gateway.create_event(
                     memoryId=args.memory_id,
                     actorId=actor,
@@ -729,6 +779,42 @@ def main(argv: list[str] | None = None) -> int:
                     memoryId=args.memory_id,
                     searchCriteria={"searchQuery": MARKER, "topK": 1},
                     **where,
+                )
+        except ClientError as error:
+            return error.response["ResponseMetadata"]["HTTPStatusCode"]
+        return 200
+
+    def summaries_of(user: str, session_id: str) -> list[str]:
+        actor = auth._claims(token(user))["sub"]
+        namespace = memory.namespace_of(NAMESPACES["summaries"], actor, session_id)
+        found = memory.list_records(client, args.memory_id, namespace)
+        return [f"{r['memoryRecordId']} created {r.get('createdAt')}" for r in found]
+
+    def intrude(user: str, owner: str, session_id: str, what: str) -> int:
+        from botocore.exceptions import ClientError
+
+        from team_assistant.memory import gateway_client
+
+        gateway = gateway_client(args.memory_gateway_url, args.region, exchanged(user))
+        actor = auth._claims(token(owner))["sub"]
+        try:
+            if what == "delete an event":
+                (event, *_) = memory.list_events(client, args.memory_id, actor, session_id)
+                gateway.delete_event(
+                    memoryId=args.memory_id,
+                    actorId=actor,
+                    sessionId=session_id,
+                    eventId=event["eventId"],
+                )
+            elif what == "delete a summary":
+                (record, *_) = summaries_of(owner, session_id)
+                gateway.delete_memory_record(
+                    memoryId=args.memory_id, memoryRecordId=record.split()[0]
+                )
+            else:
+                gateway.list_memory_records(
+                    memoryId=args.memory_id,
+                    namespace=memory.namespace_of(NAMESPACES["summaries"], actor, session_id),
                 )
         except ClientError as error:
             return error.response["ResponseMetadata"]["HTTPStatusCode"]
@@ -790,6 +876,12 @@ def main(argv: list[str] | None = None) -> int:
             ("message guard", lambda: check_message_guard(ask, texts_of, a)),
             ("agent only", lambda: check_agent_only(knock, try_exchange, a)),
             ("memory gateway", lambda: check_memory_gateway(reach, a, b)),
+            (
+                "delete conversation",
+                lambda: check_delete_conversation(
+                    ask, read, summaries_of, wait_for_record, intrude, texts_of, a, b, random_word()
+                ),
+            ),
             (
                 "page served",
                 lambda: check_page_served(fetch, args.web_url, bucket_url, args.gateway_url),

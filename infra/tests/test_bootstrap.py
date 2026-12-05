@@ -210,12 +210,16 @@ def test_access_rules_and_the_token_claims_function_are_limited_to_this_projects
     assert {"bedrock-agentcore:InvokeGateway", "bedrock-agentcore:ListGatewayTargets"} < set(
         scoped["Action"]
     )
-    function = by_sid["TokenClaimsFunction"]
-    assert text(function["Resource"]).endswith(":function:team-assistant-*-token-claims")
+    function = by_sid["Functions"]
+    assert [text(r).split(":")[-1] for r in as_list(function["Resource"])] == [
+        "team-assistant-*-token-claims",
+        "team-assistant-*-memory-guard",
+    ]
     assert all(a.startswith("lambda:") for a in function["Action"])
     n = naming.names(*NAMES_ARGS)
     assert n.policy_engine.startswith("team_assistant_")
     assert n.token_claims.startswith("team-assistant-") and n.token_claims.endswith("-token-claims")
+    assert n.memory_guard.startswith("team-assistant-") and n.memory_guard.endswith("-memory-guard")
 
 
 def test_boundary_lets_the_memory_gateway_ask_this_environments_access_rules():

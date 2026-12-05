@@ -17,6 +17,7 @@ Controls, role permissions and residual risks of an environment.
 | Prompt-attack screening of GitHub tool results. A flagged result, or a result that cannot be checked, is withheld from the model | Agent (`guard.py`), Bedrock guardrail | `guardrail` (tests the guardrail's verdicts; unit tests cover the agent's handling of a verdict) |
 | Memory accepts only a token of the exchange client | Memory gateway JWT authorizer | `agent only` |
 | A Memory call is permitted only when its actor id equals the token's `sub` or its namespace equals a namespace claim of the token | Memory gateway access rules (Cedar) | `memory gateway` |
+| A summary record is listed or deleted only in the token's own summaries namespace | Memory gateway request interceptor (docs/adr/0010) | `delete conversation` |
 | The agent's role has no Memory action | IAM | none |
 | Token lifetime: access and ID token 60 minutes, refresh token 1 day; every token of the exchange client 60 minutes | Cognito app client settings | none |
 | Deployment with a separate role limited to this project's resources | CDK bootstrap (docs/adr/0001) | none |
@@ -29,8 +30,12 @@ Exceptions in the Memory gateway access rules:
   read. Without the rule the gateway refuses the read and the conversation fails. The read
   exposes no data: the agent stores nothing under such an actor, and no write to it is
   permitted, because a write requires the actor id to equal the token's `sub`.
+- 2 rules permit `ListMemoryRecords` of a namespace under `/summaries/` and
+  `DeleteMemoryRecord` of any record. The request interceptor refuses another user's
+  namespace and record before the rules are evaluated (docs/adr/0010).
 - AgentCore Gateway has a defect: after an access rule is created, the gateway can evaluate
-  a `ListEvents` or `ListSessions` request without the actor id of the request
+  a `ListEvents`, `ListSessions`, `DeleteEvent` or `DeleteMemoryRecord` request without the
+  path parameters of the request
   (docs/adr/0008). The rules then refuse the request, including a user's read of their own
   history and conversation list. The defect never grants access.
 
@@ -111,7 +116,10 @@ serves every user; the access rules are evaluated before the gateway uses it.
 | `bedrock-agentcore:ListEvents` | this environment's Memory | load the conversation and the agent's stored state; read a conversation's history and title for the web page |
 | `bedrock-agentcore:ListSessions` | this environment's Memory | list the user's conversations for the web page |
 | `bedrock-agentcore:RetrieveMemoryRecords` | this environment's Memory | the model's memory tools search the user's facts, or the summaries of the user's conversations |
-| `bedrock-agentcore:ListMemoryRecords` | this environment's Memory | list the user's preferences for the system prompt |
+| `bedrock-agentcore:ListMemoryRecords` | this environment's Memory | list the user's preferences for the system prompt; list the summaries of a conversation the user deletes |
+| `bedrock-agentcore:DeleteEvent` | this environment's Memory | delete the events of a conversation the user deletes |
+| `bedrock-agentcore:DeleteMemoryRecord` | this environment's Memory | delete the summaries of a conversation the user deletes |
+| `lambda:InvokeFunction` | this gateway's interceptor | check the owner of summary records before the access rules |
 | `bedrock-agentcore:GetPolicyEngine` | this gateway's policy engine | read the access rules |
 | `bedrock-agentcore:AuthorizeAction` | this gateway's policy engine, this gateway | ask the access rules about a request |
 | `bedrock-agentcore:PartiallyAuthorizeActions` | the same | the same |
@@ -123,6 +131,9 @@ Conversations and long-term records:
 - The agent reads and writes through the Memory gateway, only for the user named by the
   token of the current request.
 - A signed-in user reads their own conversation list and history, through the agent.
+- A signed-in user deletes their own conversation, through the agent: its events and its
+  summary records. The interceptor's role reads a record (`GetMemoryRecord`) to find its
+  namespace; it has no other permission and writes no log.
 - The operator reads every actor's events and records with the AgentCore Memory API. The
   Memory has no resource policy.
 - The deploy role has no access. The CloudFormation execution policies hold no event or
@@ -217,12 +228,17 @@ The Runtime stores the container's stdout in its log group. This cannot be disab
 - The guardrail does not screen the agent's answers or the long-term records Memory creates.
 - A compromised agent holds the access token of the user it is answering. It can reach that
   user's memory and no other user's.
-- `make deploy` creates and deletes 2 access rules of the Memory gateway with the operator's
+- `make deploy` creates and deletes 4 access rules of the Memory gateway with the operator's
   credentials, as a workaround for the gateway defect (docs/adr/0008). Each rule permits no
   request.
 - Token claims function: it writes the Memory namespaces into every token, at login, refresh
   and exchange, and the access rules trust the namespace claims. A change to its code changes which
   namespaces a token may reach. It writes no log.
+- Memory gateway interceptor: the gateway calls it for every Memory request, and it decides
+  which summary records a token may list and delete. A change to its code changes that.
+  When the function fails, every summary list and deletion is refused.
+- A deleted conversation: a summary that Memory creates after the deletion stays, and facts
+  and preferences made from the conversation stay.
 - Token expiry during a request: the agent uses the request's token for every Memory call.
   If the token expires before the answer is stored, the Memory gateway rejects the write and
   the answer is missing from the history.

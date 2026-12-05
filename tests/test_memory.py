@@ -52,11 +52,14 @@ def test_gateway_client_calls_the_gateways_memory_target_with_the_users_token():
         eventTimestamp=datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC),
         payload=[{"blob": "x"}],
     )
+    client.delete_event(memoryId=MEMORY_ID, actorId=ACTOR, sessionId=SESSION, eventId="17#ab")
     base = f"https://gw-1.gateway.example/memory/memories/{MEMORY_ID}"
     assert [(r.method, r.url) for r in requests] == [
         ("POST", f"{base}/actor/{ACTOR}/sessions/{SESSION}"),
         ("POST", f"{base}/retrieve"),
         ("POST", f"{base}/events"),
+        # Encoded twice: the gateway decodes the path once before it calls Memory.
+        ("DELETE", f"{base}/actor/{ACTOR}/sessions/{SESSION}/events/17%2523ab"),
     ]
     for request in requests:
         assert request.headers["Authorization"] == "Bearer TOKEN"

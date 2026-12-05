@@ -57,6 +57,9 @@ def gateway_client(gateway_url: str, region: str, token: str) -> Any:
 
     def authorize(request, **kwargs) -> None:
         request.headers["Authorization"] = f"Bearer {token}"
+        # An event id holds "#" (sent as %23); the gateway decodes the path once before it
+        # calls Memory, which then refuses the id. Encoded twice, Memory gets "#".
+        request.url = request.url.replace("%23", "%2523")
 
     client.meta.events.register("before-send.bedrock-agentcore.*", authorize)
     return client

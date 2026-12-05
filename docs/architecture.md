@@ -19,6 +19,7 @@ flowchart TB
         idn["AgentCore Identity<br/>GitHub provider, token vault"]
         guard["Bedrock guardrail<br/>prompt-attack filter"]
         claims["Lambda function<br/>adds the user's Memory namespaces to the token"]
+        mguard["Lambda function<br/>checks the owner of summary records"]
         mgw["AgentCore Gateway for Memory<br/>accepts only exchanged tokens,<br/>applies the access rules"]
     end
     github["GitHub API"]
@@ -32,6 +33,7 @@ flowchart TB
     gw --> rt --> agent
     cognito --> claims
     agent -->|"Bearer exchanged token"| mgw --> mem
+    mgw -->|every request| mguard
     agent --> model
     agent -->|user's GitHub token| idn
     agent -->|"user's message, GitHub tool results"| guard
@@ -50,7 +52,7 @@ Modules of the agent (`src/team_assistant/`):
 | `prompts.py` | System prompt: fixed instructions followed by the user's preferences |
 | `github.py` | Tools `list_issues` and `get_issue`, called with the user's GitHub token |
 | `consent.py` | Completion of a GitHub consent |
-| `conversations.py` | Conversation list and history for the web page |
+| `conversations.py` | Conversation list, history and deletion for the web page |
 | `titles.py` | Title of a conversation |
 | `config.py` | Settings from `config/agent.toml`; constants |
 | `events.py` | Events of the answer stream |
@@ -62,7 +64,7 @@ Modules of the agent (`src/team_assistant/`):
 |---|---|---|
 | `team-assistant-cdk-policies`, `TeamAssistantToolkit` | CDK bootstrap of this project: deploy permissions, assets bucket, image repository | 1 per account and Region |
 | `team-assistant-<env>-boundary` | Permissions boundary of the environment's roles | Environment |
-| `TeamAssistant-<env>` | User pool with login client, exchange client, login domain, login style and resource server; token claims function; Memory; guardrail; Runtime and its role; gateway with target, role and token exchange provider; Memory gateway with target, role, policy engine and 4 access rules; GitHub credential provider; secrets `team-assistant/<env>/github` and `team-assistant/<env>/exchange`; page bucket, CloudFront distribution, origin access control, response headers policy | Environment |
+| `TeamAssistant-<env>` | User pool with login client, exchange client, login domain, login style and resource server; token claims function; Memory; guardrail; Runtime and its role; gateway with target, role and token exchange provider; Memory gateway with target, role, request interceptor function, policy engine and 6 access rules; GitHub credential provider; secrets `team-assistant/<env>/github` and `team-assistant/<env>/exchange`; page bucket, CloudFront distribution, origin access control, response headers policy | Environment |
 | None | GitHub OAuth App (created manually in GitHub); AgentCore token vault (created by AgentCore, 1 per account and Region) | Not removed with the environment |
 
 Memory stores each message as an event under (user id, session id) and deletes an event
@@ -194,8 +196,10 @@ The flow runs the first time a user's request needs the GitHub API.
    (`"web-local"` on the development server) and renders the streamed answer from Markdown.
 3. The body `{"conversations": {}}` requests the list of the user's conversations with
    their titles (`ListSessions`). The body `{"history": {}}` requests the messages of 1
-   session (`ListEvents`). Neither request calls the model. The agent takes the user id from the
-   token.
+   session (`ListEvents`). The body `{"delete": {}}` deletes the events of 1 session
+   (`DeleteEvent`) and the summary records of that session (`DeleteMemoryRecord`); facts and
+   preferences stay (docs/adr/0010). None of these requests calls the model. The agent takes
+   the user id from the token.
 4. A GitHub consent uses 2 tabs. The chat tab keeps the `state` and opens the consent URL in
    a new tab. GitHub returns the new tab to `callback.html`, which passes `session_id` and
    `state` to the chat tab over a `BroadcastChannel`. The chat tab sends the consent to the

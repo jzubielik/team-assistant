@@ -152,24 +152,34 @@ cmd_deploy() {
 	echo "deploy: done ($STACK); the page: $web_url"
 }
 
-# The Memory gateway gives its rules the actor id of ListEvents and ListSessions only after a
-# rule naming that operation was deleted (docs/adr/0008): one is created and deleted for each.
+# The Memory gateway gives its rules the path parameters of ListEvents, ListSessions, DeleteEvent
+# and DeleteMemoryRecord only after a rule naming that operation was deleted (docs/adr/0008):
+# one is created and deleted for each. An entry: operation, method, path after the Memory id, a
+# field of the operation's input.
+REFRESHED_OPERATIONS=(
+	"events POST /actor/{actorId}/sessions/{sessionId} nextToken"
+	"sessions POST /actor/{actorId}/sessions nextToken"
+	"event_delete DELETE /actor/{actorId}/sessions/{sessionId}/events/{eventId} eventId"
+	"record_delete DELETE /memoryRecords/{memoryRecordId} memoryRecordId"
+)
+
 refresh_memory_rules() {
-	local engine gateway entry name action statement ids id status
+	local engine gateway entry operation method path field name action statement ids id status
 	local again="the agent is refused its users' history until this step ends well: run make deploy ENV=$ENV again"
 	engine=$(stack_output MemoryRulesId)
 	gateway=$(stack_output MemoryGatewayArn)
-	echo "--- access rules of the Memory gateway: a rule created and deleted for the history and for the conversation list"
-	for entry in "events /sessions/{sessionId}" "sessions /sessions"; do
-		name="refresh_${entry%% *}_${ENV//-/_}"
+	echo "--- access rules of the Memory gateway: a rule created and deleted for each operation with a path parameter"
+	for entry in "${REFRESHED_OPERATIONS[@]}"; do
+		read -r operation method path field <<<"$entry"
+		name="refresh_${operation}_${ENV//-/_}"
 		# An operation's name in a rule, as in stack.py (_memory_rules).
-		action="${MEMORY_TARGET}___POST:/memories/{memoryId}/actor/{actorId}${entry#* }"
-		ids=$(left_rules "${entry%% *}" 2>&1) || die "could not list the access rules: $(mask "$ids"); $again"
+		action="${MEMORY_TARGET}___${method}:/memories/{memoryId}${path}"
+		ids=$(left_rules "$operation" 2>&1) || die "could not list the access rules: $(mask "$ids"); $again"
 		for id in $ids; do
 			[[ "$id" == None ]] || delete_rule "$id" || die "$again"
 		done
 		# The user pool gives no user the id "nobody": no token meets the condition.
-		statement="permit(principal is AgentCore::OAuthUser, action == AgentCore::Action::\"$action\", resource == AgentCore::Gateway::\"$gateway\") when { principal.hasTag(\"sub\") && principal.getTag(\"sub\") == \"nobody\" && context has input && context.input has nextToken && context.input.nextToken == \"never\" };"
+		statement="permit(principal is AgentCore::OAuthUser, action == AgentCore::Action::\"$action\", resource == AgentCore::Gateway::\"$gateway\") when { principal.hasTag(\"sub\") && principal.getTag(\"sub\") == \"nobody\" && context has input && context.input has $field && context.input.$field == \"never\" };"
 		id=$(rules_ create-policy --name "$name" --description "Permits nothing; see docs/adr/0008" \
 			--definition "{\"cedar\":{\"statement\":\"${statement//\"/\\\"}\"}}" \
 			--validation-mode FAIL_ON_ANY_FINDINGS \
@@ -219,16 +229,17 @@ delete_rule() { # policy id
 
 # Rules that refresh_memory_rules left when stopped between create and delete; the stack does
 # not know them.
-left_rules() { # operation (events or sessions)
+left_rules() { # operation (the first word of an entry of REFRESHED_OPERATIONS)
 	rules_ list-policies --query "policies[?name=='refresh_$1_${ENV//-/_}'].policyId" --output text
 }
 
 delete_left_rules() {
-	local engine operation ids id
+	local engine entry operation ids id
 	engine=$(aws_ cloudformation describe-stacks --stack-name "$STACK" \
 		--query "Stacks[0].Outputs[?OutputKey=='MemoryRulesId'].OutputValue" --output text 2>/dev/null || :)
 	[[ -n "$engine" && "$engine" != None ]] || return 0
-	for operation in events sessions; do
+	for entry in "${REFRESHED_OPERATIONS[@]}"; do
+		operation=${entry%% *}
 		ids=$(left_rules "$operation" 2>/dev/null || :)
 		for id in $ids; do
 			[[ "$id" == None ]] && continue

@@ -24,10 +24,12 @@ def conversational(role: str, *blocks: dict, at: int) -> dict:
 
 
 class FakeMemory:
-    def __init__(self, sessions=None, events=None, titles=None):
+    def __init__(self, sessions=None, events=None, titles=None, emptied=()):
         self.sessions = sessions or []
         self.events = events or {}
         self.titles = titles or {}
+        # Sessions whose events were all deleted; every other session has events.
+        self.emptied = set(emptied)
         self.calls = []
 
     def list_sessions(self, **kwargs):
@@ -40,6 +42,8 @@ class FakeMemory:
             title = self.titles.get(kwargs["sessionId"])
             blob = json.dumps({"title": title})
             return {"events": [{"payload": [{"blob": blob}]}] if title else []}
+        if kwargs.get("maxResults") == 1:
+            return {"events": [] if kwargs["sessionId"] in self.emptied else [{"eventId": "e"}]}
         return {"events": self.events.get(kwargs["sessionId"], [])}
 
 
@@ -67,6 +71,15 @@ def test_conversations_newest_first_with_titles_for_the_actor_only():
         {"session_id": "session-a", "created_at": "2026-11-12T09:00:00Z", "title": None},
     ]
     assert all(call[1]["actorId"] == ALICE for call in memory.calls)
+
+
+def test_a_deleted_conversation_is_not_listed_and_takes_no_place():
+    memory = FakeMemory(
+        sessions=[summary(f"session-{d}", d) for d in range(1, 6)],
+        emptied={"session-5", "session-4"},
+    )
+    items = conversations.list_conversations(memory, "mem-1", ALICE, limit=2)
+    assert [i["session_id"] for i in items] == ["session-3", "session-2"]
 
 
 def test_conversations_are_capped_at_the_limit():
@@ -170,3 +183,34 @@ def test_a_title_on_a_later_page_is_found():
             return {"events": [{"payload": [{"blob": blob}]}]}
 
     assert conversations.title_of(Paged(), "mem-1", ALICE, "s") == "Found later"
+
+
+def test_delete_removes_every_event_and_the_summaries_of_one_session_only():
+    class Stored:
+        def __init__(self):
+            self.deleted = []
+
+        def list_events(self, **kwargs):
+            assert (kwargs["actorId"], kwargs["sessionId"]) == (ALICE, "session-a")
+            if "nextToken" not in kwargs:
+                return {"events": [{"eventId": "e-1"}, {"eventId": "e-2"}], "nextToken": "t"}
+            return {"events": [{"eventId": "e-3"}]}
+
+        def delete_event(self, **kwargs):
+            self.deleted.append((kwargs["actorId"], kwargs["sessionId"], kwargs["eventId"]))
+
+        def list_memory_records(self, **kwargs):
+            assert kwargs["namespace"] == f"/summaries/{ALICE}/session-a/"
+            return {"memoryRecordSummaries": [{"memoryRecordId": "mem-1"}]}
+
+        def delete_memory_record(self, **kwargs):
+            self.deleted.append(kwargs["memoryRecordId"])
+
+    memory = Stored()
+    assert conversations.delete(memory, "m-1", ALICE, "session-a") == (3, 1)
+    assert memory.deleted == [
+        (ALICE, "session-a", "e-1"),
+        (ALICE, "session-a", "e-2"),
+        (ALICE, "session-a", "e-3"),
+        "mem-1",
+    ]
