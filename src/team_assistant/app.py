@@ -16,7 +16,7 @@ from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from strands import Agent
 from strands.agent.conversation_manager import SummarizingConversationManager
 from strands.hooks import AfterToolCallEvent, BeforeToolCallEvent
-from strands.models import BedrockModel, Model
+from strands.models import BedrockModel, CacheConfig, Model
 from strands.types.exceptions import ContextWindowOverflowException, ModelThrottledException
 
 from team_assistant import events
@@ -107,7 +107,13 @@ def build_agent(
     """The Strands agent for one request. Tests pass their own ``model``."""
     agent = Agent(
         model=model
-        or QuietBedrockModel(model_id=config.model_id, max_tokens=config.max_output_tokens),
+        or QuietBedrockModel(
+            model_id=config.model_id,
+            max_tokens=config.max_output_tokens,
+            # A cache point at the end of the system prompt and in the last user message. Haiku
+            # 4.5 caches only a prefix of at least 4,096 tokens; a cache entry lives 5 minutes.
+            cache_config=CacheConfig(strategy="auto"),
+        ),
         system_prompt=system_prompt(preferences or []),
         session_manager=session_mgr,
         tools=list(tools or []),
@@ -386,9 +392,14 @@ async def respond(
                 elif "result" in event:
                     stopped = event["result"].stop_reason == "limit_turns"
                     total = event["result"].metrics.accumulated_usage
+                    read = total.get("cacheReadInputTokens", 0)
+                    written = total.get("cacheWriteInputTokens", 0)
+                    # With caching, inputTokens counts only the input read from neither side.
                     usage = {
-                        "input_tokens": total.get("inputTokens", 0),
+                        "input_tokens": total.get("inputTokens", 0) + read + written,
                         "output_tokens": total.get("outputTokens", 0),
+                        "cache_read_tokens": read,
+                        "cache_write_tokens": written,
                     }
             await task  # re-raises an error of the agent run
     except Exception as error:  # noqa: BLE001 - every failure becomes one error event
@@ -421,7 +432,12 @@ async def respond(
     except Exception as error:  # noqa: BLE001 - only the type: the text can quote the exchange
         _log("title_failed", actor, session_id, usage, error_type=type(error).__name__)
     _log("ok", actor, session_id, usage)
-    yield events.done(usage["input_tokens"], usage["output_tokens"])
+    yield events.done(
+        usage["input_tokens"],
+        usage["output_tokens"],
+        usage.get("cache_read_tokens", 0),
+        usage.get("cache_write_tokens", 0),
+    )
 
 
 @app.entrypoint

@@ -57,8 +57,8 @@ def test_the_table_has_a_row_per_case_of_either_result():
     assert "  facts_top_k: 20 -> 50" in lines
     table = {line.split()[0]: line.split()[1:] for line in lines[6:]}
     # A: not judged. B: the judge passed one of two runs.
-    assert table["go"] == ["1/2", "-", "-", "1.0", "100", "2/2", "1/2", "-", "1.5", "200"]
-    assert table["old"] == ["1/1", "-", "-", "1.0", "100", "-", "-", "-", "-", "-"]
+    assert table["go"] == ["1/2", "-", "-", "1.0", "100", "0", "2/2", "1/2", "-", "1.5", "200", "0"]
+    assert table["old"] == ["1/1", "-", "-", "1.0", "100", "0", "-", "-", "-", "-", "-", "-"]
 
 
 def test_verdicts_are_read_from_the_file_beside_the_result(tmp_path, capsys):

@@ -37,6 +37,7 @@ def summary(result: dict, verdicts: dict) -> dict[str, dict]:
         case = found.setdefault(
             row["id"],
             {"runs": 0, "passed": 0, "judge": 0, "judged": 0, "right": 0, "tools": 0, "in": 0}
+            | {"cached": 0}
             | {"counted": 0},
         )
         case["runs"] += 1
@@ -49,10 +50,13 @@ def summary(result: dict, verdicts: dict) -> dict[str, dict]:
         case["tools"] += len(row["tools"])
         if "input" in row["usage"]:
             case["in"] += row["usage"]["input"]
+            case["cached"] += row["usage"].get("cache_read", 0)
             case["counted"] += 1
     for case in found.values():
         case["tools"] = round(case["tools"] / case["runs"], 1)
-        case["in"] = round(case["in"] / case.pop("counted")) if case["counted"] else 0
+        counted = case.pop("counted")
+        case["in"] = round(case["in"] / counted) if counted else 0
+        case["cached"] = round(case["cached"] / counted) if counted else 0
         if not verdicts:
             case["right"] = None
     return found
@@ -65,11 +69,11 @@ def differences(a: dict, b: dict) -> list[str]:
 
 def _cell(case: dict | None) -> list[str]:
     if case is None:
-        return ["-"] * 5
+        return ["-"] * 6
     right = "-" if case["right"] is None else f"{case['right']}/{case['runs']}"
     judge = f"{case['judge']}/{case['judged']}" if case["judged"] else "-"
     checks = f"{case['passed']}/{case['runs']}"
-    return [checks, judge, right, str(case["tools"]), str(case["in"])]
+    return [checks, judge, right, str(case["tools"]), str(case["in"]), str(case["cached"])]
 
 
 def render(a: dict, a_verdicts: dict, b: dict, b_verdicts: dict) -> str:
@@ -78,7 +82,8 @@ def render(a: dict, a_verdicts: dict, b: dict, b_verdicts: dict) -> str:
     lines += ["", "Settings that differ, A -> B:"]
     lines += [f"  {line}" for line in differences(a["run"], b["run"])] or ["  none"]
     one, two = summary(a, a_verdicts), summary(b, b_verdicts)
-    columns = ("checks", "judge", "right", "tools", "in")
+    # "in" is the whole input; "cached" the part of it read from the prompt cache.
+    columns = ("checks", "judge", "right", "tools", "in", "cached")
     head = ["case", *(f"{side} {column}" for side in "AB" for column in columns)]
     rows = [head] + [
         [name, *_cell(one.get(name)), *_cell(two.get(name))] for name in {**one, **two}

@@ -52,7 +52,8 @@ def _no_long_term_memory(monkeypatch):
 
 
 class FakeModel(Model):
-    """Streams ``chunks`` as the answer and reports ``usage``; raises ``error`` if given."""
+    """Streams ``chunks`` as the answer and reports ``usage`` (input, output and optionally
+    cache read, cache write); raises ``error`` if given."""
 
     def __init__(self, chunks=("Hello", ", world"), usage=(11, 7), error=None):
         self.chunks, self.usage, self.error = chunks, usage, error
@@ -79,14 +80,17 @@ class FakeModel(Model):
             yield {"contentBlockDelta": {"delta": {"text": chunk}}}
         yield {"contentBlockStop": {}}
         yield {"messageStop": {"stopReason": "end_turn"}}
-        tokens_in, tokens_out = self.usage
+        tokens_in, tokens_out, *cache = self.usage
+        usage = {
+            "inputTokens": tokens_in,
+            "outputTokens": tokens_out,
+            "totalTokens": tokens_in + tokens_out,
+        }
+        if cache:
+            usage |= {"cacheReadInputTokens": cache[0], "cacheWriteInputTokens": cache[1]}
         yield {
             "metadata": {
-                "usage": {
-                    "inputTokens": tokens_in,
-                    "outputTokens": tokens_out,
-                    "totalTokens": tokens_in + tokens_out,
-                },
+                "usage": usage,
                 "metrics": {"latencyMs": 1},
             }
         }

@@ -126,7 +126,20 @@ Constants in code:
    events.
 9. After the first answer of a session, the agent requests a short title from the model and
    stores the title as a separate event.
-10. The agent writes 1 log line with the user id, the session id and the token counts.
+10. The agent writes 1 log line with the user id, the session id and the token counts. The
+    input count includes the tokens read from and written to the prompt cache;
+    `cache_read_tokens` and `cache_write_tokens` give those parts.
+
+Prompt cache:
+
+- Each model call carries a cache point at the end of the system prompt and a cache point in
+  the last user message.
+- Bedrock caches the text before a cache point only when that text holds at least 4,096
+  tokens for the configured model (Claude Haiku 4.5).
+- The system prompt and the tool descriptions hold fewer tokens than 4,096. A cache point
+  therefore has effect only in a longer conversation or after a large tool result.
+- A cache entry lives 5 minutes after its last use.
+- A changed preference changes the system prompt, so the next call writes the cache again.
 
 Tools available to the model during step 8:
 
