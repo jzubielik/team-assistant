@@ -667,6 +667,48 @@ def test_history_isolation_passes_only_when_bob_is_refused_alices_session():
     assert not smoke.check_history_isolation(fail, "alice", "bob", "s-1")[0]
 
 
+def test_delete_conversation_passes_only_when_bob_is_refused_and_nothing_of_it_is_left():
+    def run(statuses=None, confirmed=True, left=False, listed=False):
+        stored = {"deleted": False}
+
+        def read(user, session, body):
+            assert user == "alice"
+            if "delete" in body:
+                stored["deleted"] = True
+                return {"type": "deleted"} if confirmed else {"type": "error", "message": "x"}
+            items = [{"session_id": asked[0]}] if listed else []
+            return {"type": "conversations", "items": items}
+
+        asked = []
+
+        def ask(user, session, prompt):
+            asked.append(session)
+            return "OK"
+
+        def summaries_of(user, session):
+            return [] if stored["deleted"] and not left else ["mem-1"]
+
+        def texts_of(user, session):
+            return [] if stored["deleted"] and not left else ["Our release"]
+
+        def intrude(user, owner, session, what):
+            assert (user, owner, session) == ("bob", "alice", asked[0])
+            return (statuses or {}).get(what, 403)
+
+        return smoke.check_delete_conversation(
+            ask, read, summaries_of, lambda f: (f() or [None])[0], intrude, texts_of,
+            "alice", "bob", WORD, sleep=lambda _: None,
+        )  # fmt: skip
+
+    passed, detail = run()
+    assert passed, detail
+    for what in smoke.DELETE_INTRUSIONS:
+        assert not run(statuses={what: 200})[0], what
+    assert not run(confirmed=False)[0]
+    assert not run(left=True)[0]
+    assert not run(listed=True)[0]
+
+
 GATEWAY = "https://gw-1.gateway.example/agent"
 POLICY = "connect-src 'self' https://gw-1.gateway.example https://login.example"
 GOOD_HTML = f'<meta http-equiv="Content-Security-Policy" content="{POLICY}" />'

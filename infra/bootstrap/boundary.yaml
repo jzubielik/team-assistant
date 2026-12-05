@@ -62,12 +62,18 @@ Resources:
           - Sid: ConversationEvents
             Effect: Allow
             Action: [bedrock-agentcore:CreateEvent, bedrock-agentcore:ListEvents,
-                     bedrock-agentcore:ListSessions]
+                     bedrock-agentcore:ListSessions, bedrock-agentcore:DeleteEvent]
             Resource: !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:memory/${MemoryName}-*
           - Sid: LongTermRecords
             Effect: Allow
-            Action: [bedrock-agentcore:RetrieveMemoryRecords, bedrock-agentcore:ListMemoryRecords]
+            Action: [bedrock-agentcore:RetrieveMemoryRecords, bedrock-agentcore:ListMemoryRecords,
+                     bedrock-agentcore:GetMemoryRecord, bedrock-agentcore:DeleteMemoryRecord]
             Resource: !Sub arn:${AWS::Partition}:bedrock-agentcore:*:${AWS::AccountId}:memory/${MemoryName}-*
+          - Sid: MemoryGuardInvoke
+            # The Memory gateway calls its request interceptor.
+            Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource: !Sub arn:${AWS::Partition}:lambda:*:${AWS::AccountId}:function:team-assistant-${Env}-memory-guard
           - Sid: MemoryAccessRules
             # The Memory gateway reads its access rules and asks them about each request. The
             # policy engine has the Memory's name.

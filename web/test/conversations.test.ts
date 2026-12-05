@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../src/config";
-import { CurrentConversation, fetchConversations, fetchHistory, keepTitles, label } from "../src/conversations";
+import {
+  CurrentConversation,
+  deleteConversation,
+  fetchConversations,
+  fetchHistory,
+  keepTitles,
+  label,
+} from "../src/conversations";
 
 const cfg: Config = {
   gatewayUrl: "https://gw.example.com",
@@ -54,6 +61,22 @@ describe("fetchHistory", () => {
     const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(JSON.parse(init.body as string)).toEqual({ history: {} });
     expect(new Headers(init.headers).get("x-amzn-bedrock-agentcore-runtime-session-id")).toBe("session-c");
+  });
+});
+
+describe("deleteConversation", () => {
+  it("asks in the conversation's own session and waits for the confirmation", async () => {
+    const fetch = vi.fn(async () => sse({ type: "deleted" }));
+    vi.stubGlobal("fetch", fetch);
+    await deleteConversation(cfg, "tok", "session-c");
+    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ delete: {} });
+    expect(new Headers(init.headers).get("x-amzn-bedrock-agentcore-runtime-session-id")).toBe("session-c");
+  });
+
+  it("throws the agent's error", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => sse({ type: "error", message: "could not be deleted (403)" })));
+    await expect(deleteConversation(cfg, "tok", "s")).rejects.toThrow("could not be deleted (403)");
   });
 });
 

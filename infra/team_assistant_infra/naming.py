@@ -75,6 +75,7 @@ class Names:
     memory_gateway: str
     policy_engine: str
     token_claims: str
+    memory_guard: str
     web_bucket: str
     guardrail: str
 
@@ -109,6 +110,7 @@ def names(env: str, account: str, region: str, login_suffix: str) -> Names:
         memory_gateway=f"{PROJECT}-{env}-memory",
         policy_engine=f"team_assistant_{snake}_memory",
         token_claims=f"{PROJECT}-{env}-token-claims",
+        memory_guard=f"{PROJECT}-{env}-memory-guard",
         web_bucket=f"ta-{env}-web-{login_suffix}",
         guardrail=f"{PROJECT}-{env}-guardrail",
     )

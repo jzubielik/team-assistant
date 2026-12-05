@@ -41,7 +41,8 @@ request. Observed behaviour for `ListEvents` and `ListSessions`:
   with `actorId`.
 
 A stack deployment only creates rules. `make deploy` therefore creates and deletes 1 rule
-for `ListEvents` and 1 rule for `ListSessions` after every stack deployment. Each rule
+for each of `ListEvents`, `ListSessions`, `DeleteEvent` and `DeleteMemoryRecord`
+(docs/adr/0010) after every stack deployment. Each rule
 permits no request: the condition of each rule requires a `sub` value that the user pool
 never issues.
 

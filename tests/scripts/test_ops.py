@@ -180,7 +180,7 @@ def test_deploy_sets_the_github_return_url_on_the_runtimes_workload_identity(stu
     assert calls.index("cdk deploy") < calls.index("update-workload-identity")
 
 
-def test_deploy_creates_and_deletes_a_rule_for_the_history_and_for_the_list(stubs):
+def test_deploy_creates_and_deletes_a_rule_for_each_operation_with_the_actor_in_its_path(stubs):
     result, calls = ops(stubs, "deploy")
     assert result.returncode == 0, result.stderr
     lines = calls.splitlines()
@@ -188,19 +188,26 @@ def test_deploy_creates_and_deletes_a_rule_for_the_history_and_for_the_list(stub
     assert [c.split("--name ")[1].split()[0] for c in created] == [
         "refresh_events_dev",
         "refresh_sessions_dev",
+        "refresh_event_delete_dev",
+        "refresh_record_delete_dev",
     ]
-    actor = "memory___POST:/memories/{memoryId}/actor/{actorId}/sessions"
-    assert f'Action::\\"{actor}/{{sessionId}}\\"' in created[0]
-    assert f'Action::\\"{actor}\\"' in created[1]
+    actor = "/memories/{memoryId}/actor/{actorId}/sessions"
+    assert f'Action::\\"memory___POST:{actor}/{{sessionId}}\\"' in created[0]
+    assert f'Action::\\"memory___POST:{actor}\\"' in created[1]
+    assert f'Action::\\"memory___DELETE:{actor}/{{sessionId}}/events/{{eventId}}\\"' in created[2]
     for line in created:
         # No user's token has this id, so the rule permits nothing.
         assert 'principal.getTag(\\"sub\\") == \\"nobody\\"' in line
         assert "--policy-engine-id team_assistant_dev_memory-0a1b2c3d4e" in line
         assert 'Gateway::\\"arn:aws:bedrock-agentcore:eu-west-1:' in line
-        assert 'nextToken == \\"never\\"' in line
+    assert 'nextToken == \\"never\\"' in created[0] and 'nextToken == \\"never\\"' in created[1]
+    assert 'eventId == \\"never\\"' in created[2]
+    record = "memory___DELETE:/memories/{memoryId}/memoryRecords/{memoryRecordId}"
+    assert f'Action::\\"{record}\\"' in created[3]
+    assert 'memoryRecordId == \\"never\\"' in created[3]
     # Each rule is deleted before the next one is created: the delete is what counts.
     steps = [w for c in lines for w in c.split() if w in ("create-policy", "delete-policy")]
-    assert steps == ["create-policy", "delete-policy", "create-policy", "delete-policy"]
+    assert steps == ["create-policy", "delete-policy"] * 4
     assert "--policy-id rule-1" in next(c for c in lines if "delete-policy" in c)
     assert calls.index("cdk deploy") < calls.index("create-policy")
 
@@ -218,6 +225,8 @@ def test_deploy_looks_for_a_left_rule_by_its_name_only(stubs):
     assert [c.split("--query ")[1].split()[0] for c in listed] == [
         "policies[?name=='refresh_events_dev'].policyId",
         "policies[?name=='refresh_sessions_dev'].policyId",
+        "policies[?name=='refresh_event_delete_dev'].policyId",
+        "policies[?name=='refresh_record_delete_dev'].policyId",
     ]
 
 

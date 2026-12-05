@@ -28,7 +28,7 @@ from team_assistant.config import (
     return_url,
 )
 from team_assistant.consent import ConsentError, complete_consent
-from team_assistant.conversations import history, list_conversations
+from team_assistant.conversations import delete, history, list_conversations
 from team_assistant.github import github_tools
 from team_assistant.guard import guard_hook, message_outcome
 from team_assistant.identity import IdentityError, actor_from_headers, bearer_from_headers
@@ -131,7 +131,9 @@ def build_agent(
     return agent
 
 
-def _log(outcome: str, actor: str | None, session: str | None, usage: dict, **extra: str) -> None:
+def _log(
+    outcome: str, actor: str | None, session: str | None, usage: dict, **extra: str | int
+) -> None:
     line = {"event": "invocation", "outcome": outcome, "actor": actor, "session": session}
     log.info(json.dumps({**line, **usage, **extra}))
 
@@ -215,10 +217,10 @@ def _guard_client(region: str) -> Any:
 async def _read_memory(
     payload: dict, context: Any, make_client: Callable[[str, str, str], Any]
 ) -> AsyncIterator[dict]:
-    """The web page's requests: the user's conversations, or the history of the request's
-    session. The actor is the token's, whatever the body says."""
+    """The web page's requests: the user's conversations, or the history or the deletion of the
+    request's session. The actor is the token's, whatever the body says."""
     usage = {"input_tokens": 0, "output_tokens": 0}
-    kind = "conversations" if "conversations" in payload else "history"
+    kind = next(k for k in ("conversations", "history", "delete") if k in payload)
     try:
         actor = actor_from_headers(context.request_headers)
         token = bearer_from_headers(context.request_headers)
@@ -229,7 +231,7 @@ async def _read_memory(
     memory_id, region = os.environ["MEMORY_ID"], os.environ.get("AWS_REGION")
     gateway_url = os.environ["MEMORY_GATEWAY_URL"]
     session_id = context.session_id
-    if not region or (kind == "history" and not session_id):
+    if not region or (kind != "conversations" and not session_id):
         _log("rejected", actor, session_id, usage, reason="session id or region")
         yield events.error("the request has no session id, or the agent has no region")
         return
@@ -238,15 +240,33 @@ async def _read_memory(
         if kind == "conversations":
             items = await asyncio.to_thread(list_conversations, client, memory_id, actor)
             result = events.conversations(items)
-        else:
+        elif kind == "history":
             turns = await asyncio.to_thread(history, client, memory_id, actor, session_id)
             result = events.history(turns)
+        else:
+            counts = await asyncio.to_thread(delete, client, memory_id, actor, session_id)
+            result = events.deleted()
     except Exception as error:  # noqa: BLE001 - the service's refusal becomes one error event
         code = getattr(error, "response", {}).get("Error", {}).get("Code", type(error).__name__)
+        if kind == "delete":
+            _log("delete_failed", actor, session_id, usage, error_code=code)
+            yield events.error(f"the conversation could not be deleted ({code})")
+            return
         _log("read_failed", actor, session_id, usage, error_code=code, request=kind)
         yield events.error(f"the {kind} could not be read ({code})")
         return
-    _log(kind, actor, session_id, usage)
+    if kind == "delete":
+        events_deleted, records_deleted = counts
+        _log(
+            "deleted",
+            actor,
+            session_id,
+            usage,
+            events_deleted=events_deleted,
+            records_deleted=records_deleted,
+        )
+    else:
+        _log(kind, actor, session_id, usage)
     yield result
 
 
@@ -269,7 +289,7 @@ async def respond(
         async for event in _consent(payload, context, complete):
             yield event
         return
-    if isinstance(payload, dict) and ("conversations" in payload or "history" in payload):
+    if isinstance(payload, dict) and {"conversations", "history", "delete"} & payload.keys():
         async for event in _read_memory(payload, context, make_memory_client or _memory_client):
             yield event
         return

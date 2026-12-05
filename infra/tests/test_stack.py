@@ -208,7 +208,7 @@ def test_every_role_is_under_the_project_path_with_the_boundary_and_a_narrow_tru
         (trust,) = properties["AssumeRolePolicyDocument"]["Statement"]
         assert trust["Action"] == "sts:AssumeRole"
         if trust["Principal"] == {"Service": "lambda.amazonaws.com"}:
-            continue  # test_token_claims_function_has_a_role_without_permissions
+            continue  # the 2 functions' roles: tests of the token claims function and the guard
         assert trust["Principal"] == {"Service": "bedrock-agentcore.amazonaws.com"}
         assert trust["Condition"]["StringEquals"] == {"aws:SourceAccount": CONTEXT["account"]}
         assert set(trust["Condition"]) == {"StringEquals", "ArnLike"}
@@ -394,19 +394,26 @@ def test_user_pool_is_essentials_and_closed_to_sign_up():
     assert pool["DeletionPolicy"] == "Delete"
 
 
+def _function_id(name: str) -> str:
+    (found,) = [
+        key
+        for key, r in TEMPLATE["Resources"].items()
+        if r["Type"] == "AWS::Lambda::Function"
+        and r["Properties"]["FunctionName"] == f"team-assistant-unittest-{name}"
+    ]
+    return found
+
+
 def test_the_pool_calls_the_token_claims_function_for_access_tokens():
     (pool,) = resources(TEMPLATE, "AWS::Cognito::UserPool")
-    (function_id,) = [
-        key for key, r in TEMPLATE["Resources"].items() if r["Type"] == "AWS::Lambda::Function"
-    ]
+    function_id = _function_id("token-claims")
     trigger = pool["Properties"]["LambdaConfig"]["PreTokenGenerationConfig"]
     # V2_0: the version that changes access tokens.
     assert trigger == {"LambdaArn": {"Fn::GetAtt": [function_id, "Arn"]}, "LambdaVersion": "V2_0"}
 
 
 def _token_claims_function() -> dict:
-    (function,) = resources(TEMPLATE, "AWS::Lambda::Function")
-    return function["Properties"]
+    return TEMPLATE["Resources"][_function_id("token-claims")]["Properties"]
 
 
 def test_token_claims_function_adds_the_users_namespaces_to_the_access_token():
@@ -738,6 +745,7 @@ EVENT_ACTIONS = [
     "memory___POST:/memories/{memoryId}/actor/{actorId}/sessions/{sessionId}",
     "memory___POST:/memories/{memoryId}/actor/{actorId}/sessions",
     "memory___POST:/memories/{memoryId}/events",
+    "memory___DELETE:/memories/{memoryId}/actor/{actorId}/sessions/{sessionId}/events/{eventId}",
 ]
 
 
@@ -754,7 +762,14 @@ def test_the_access_rules_let_a_user_reach_only_their_own_memory():
     }
     assert all(name.endswith("_unittest") for name in policies)
     policies = {name.removesuffix("_unittest"): policy for name, policy in policies.items()}
-    assert set(policies) == {"own_events", "earlier_layout", "own_preferences", "own_records"}
+    assert set(policies) == {
+        "own_events",
+        "earlier_layout",
+        "own_preferences",
+        "own_records",
+        "summary_list",
+        "summary_delete",
+    }
     head = 'permit(principal is AgentCore::OAuthUser, action {}, resource == AgentCore::Gateway::"<'
     head += gateway_id + '.GatewayArn>") when {{ '
     guard = "context has input && context.input has "
@@ -784,6 +799,21 @@ def test_the_access_rules_let_a_user_reach_only_their_own_memory():
         + "namespacePath && !(context.input has namespace) && "
         + '(context.input.namespacePath == principal.getTag("memory_facts") || '
         + 'context.input.namespacePath == principal.getTag("memory_summaries")) };',
+        # The owner of the namespace and of the record: the interceptor (test_memory_guard_*).
+        "summary_list": head.format(
+            '== AgentCore::Action::"memory___POST:/memories/{memoryId}/memoryRecords"'
+        )
+        + 'principal.hasTag("memory_summaries") && '
+        + guard
+        + "namespace && !(context.input has namespacePath) && "
+        + 'context.input.namespace like "/summaries/*" };',
+        "summary_delete": head.format(
+            '== AgentCore::Action::"memory___DELETE:/memories/{memoryId}/memoryRecords/'
+            '{memoryRecordId}"'
+        )
+        + 'principal.hasTag("memory_summaries") && '
+        + guard
+        + 'memoryRecordId && context.input.memoryRecordId like "mem-*" };',
     }
     for name, policy in policies.items():
         properties = policy["Properties"]
@@ -806,15 +836,25 @@ def test_memory_gateway_role_can_call_this_memory_and_ask_the_rules_and_nothing_
         s["Sid"]: s
         for s in TEMPLATE["Resources"][policy_id]["Properties"]["PolicyDocument"]["Statement"]
     }
-    assert set(statements) == {"MemoryOfTheTokensUser", "ReadAccessRules", "AskAccessRules"}
+    assert set(statements) == {
+        "MemoryOfTheTokensUser",
+        "ReadAccessRules",
+        "AskAccessRules",
+        "CallInterceptor",
+    }
     memory = statements["MemoryOfTheTokensUser"]
     assert sorted(memory["Action"]) == [
         "bedrock-agentcore:CreateEvent",
+        "bedrock-agentcore:DeleteEvent",
+        "bedrock-agentcore:DeleteMemoryRecord",
         "bedrock-agentcore:ListEvents",
         "bedrock-agentcore:ListMemoryRecords",
         "bedrock-agentcore:ListSessions",
         "bedrock-agentcore:RetrieveMemoryRecords",
     ]
+    call = statements["CallInterceptor"]
+    assert call["Action"] == "lambda:InvokeFunction"
+    assert call["Resource"] == {"Fn::GetAtt": [_function_id("memory-guard"), "Arn"]}
     assert memory["Resource"] == {"Fn::GetAtt": [memory_id, "MemoryArn"]}
     engine_arn = {"Fn::GetAtt": [engine_id, "PolicyEngineArn"]}
     assert statements["ReadAccessRules"]["Action"] == "bedrock-agentcore:GetPolicyEngine"
@@ -830,6 +870,94 @@ def test_memory_gateway_role_can_call_this_memory_and_ask_the_rules_and_nothing_
     # The role can act before the gateway and its target are created.
     assert policy_id in _target("memory")["DependsOn"]
     assert policy_id in _gateway("team-assistant-unittest-memory")["DependsOn"]
+
+
+def test_memory_gateway_sends_every_request_with_its_token_to_the_guard_first():
+    properties = _gateway("team-assistant-unittest-memory")["Properties"]
+    assert properties["InterceptorConfigurations"] == [
+        {
+            "InterceptionPoints": ["REQUEST"],
+            "Interceptor": {
+                "Lambda": {"Arn": {"Fn::GetAtt": [_function_id("memory-guard"), "Arn"]}}
+            },
+            "InputConfiguration": {"PassRequestHeaders": True},
+        }
+    ]
+
+
+def _guard(monkeypatch, namespaces: dict[str, list[str]]):
+    """The interceptor's handler; GetMemoryRecord answers from ``namespaces`` by record id."""
+    import base64
+    import json
+    import sys
+    import types
+
+    class Memory:
+        def get_memory_record(self, memoryId, memoryRecordId):  # noqa: N803 - boto3 names
+            return {"memoryRecord": {"namespaces": namespaces[memoryRecordId]}}
+
+    monkeypatch.setitem(sys.modules, "boto3", types.SimpleNamespace(client=lambda _: Memory()))
+    scope: dict = {}
+    code = TEMPLATE["Resources"][_function_id("memory-guard")]["Properties"]["Code"]["ZipFile"]
+    exec(code, scope)  # noqa: S102 - the stack's own inline code
+    claims = {"memory_summaries": "/summaries/alice/"}
+    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    headers = {"Authorization": f"Bearer h.{payload}.s"}
+
+    def decide(method: str, path: str, body: dict | None = None) -> str:
+        encoded = base64.b64encode(json.dumps(body).encode()).decode() if body else None
+        request = {"path": path, "httpMethod": method, "headers": headers, "body": encoded}
+        answer = scope["handler"]({"http": {"gatewayRequest": request}}, None)["http"]
+        if "transformedGatewayResponse" in answer:
+            return str(answer["transformedGatewayResponse"]["statusCode"])
+        assert answer["transformedGatewayRequest"] == {"body": encoded}
+        return "passed"
+
+    return decide
+
+
+RECORDS = "/memory/memories/m-1/memoryRecords"
+
+
+def test_memory_guard_lets_a_user_list_only_their_own_summaries(monkeypatch):
+    decide = _guard(monkeypatch, {})
+    assert decide("POST", RECORDS, {"namespace": "/summaries/alice/s-1/"}) == "passed"
+    assert decide("POST", RECORDS, {"namespace": "/summaries/bob/s-1/"}) == "403"
+    assert decide("POST", RECORDS, {"namespace": "/summaries/alice/../bob/s-1/"}) == "403"
+    # Not a summary: the access rules decide.
+    assert decide("POST", RECORDS, {"namespace": "/preferences/bob/"}) == "passed"
+
+
+def test_memory_guard_lets_a_user_delete_only_their_own_summary(monkeypatch):
+    decide = _guard(
+        monkeypatch,
+        {"mem-own": ["/summaries/alice/s-1/"], "mem-other": ["/summaries/bob/s-1/"]},
+    )
+    assert decide("DELETE", f"{RECORDS}/mem-own") == "passed"
+    assert decide("DELETE", f"{RECORDS}/mem-other") == "403"
+    # A record that cannot be read is refused.
+    assert decide("DELETE", f"{RECORDS}/mem-gone") == "403"
+
+
+def test_memory_guard_role_can_only_read_this_memorys_records():
+    role_id = TEMPLATE["Resources"][_function_id("memory-guard")]["Properties"]["Role"][
+        "Fn::GetAtt"
+    ][0]
+    (memory_id,) = _ids("AWS::BedrockAgentCore::Memory")
+    statements = [
+        s
+        for policy in resources(TEMPLATE, "AWS::IAM::Policy")
+        if {"Ref": role_id} in policy["Properties"]["Roles"]
+        for s in policy["Properties"]["PolicyDocument"]["Statement"]
+    ]
+    assert statements == [
+        {
+            "Sid": "ReadRecordOwner",
+            "Action": "bedrock-agentcore:GetMemoryRecord",
+            "Effect": "Allow",
+            "Resource": {"Fn::GetAtt": [memory_id, "MemoryArn"]},
+        }
+    ]
 
 
 def test_outputs():

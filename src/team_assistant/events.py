@@ -12,6 +12,7 @@ EVENT_FIELDS: dict[str, frozenset[str]] = {
     "consent_done": frozenset({"type"}),
     "conversations": frozenset({"type", "items"}),
     "history": frozenset({"type", "turns"}),
+    "deleted": frozenset({"type"}),
 }
 
 
@@ -50,6 +51,11 @@ def consent_done() -> dict:
 def conversations(items: list[dict]) -> dict:
     """The user's conversations: ``session_id``, ``created_at``, ``title`` each."""
     return {"type": "conversations", "items": items}
+
+
+def deleted() -> dict:
+    """The conversation of the request's session is deleted."""
+    return {"type": "deleted"}
 
 
 def history(turns: list[dict]) -> dict:

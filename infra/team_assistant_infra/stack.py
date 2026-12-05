@@ -358,14 +358,16 @@ class TeamAssistantStack(cdk.Stack):
         role.add_to_principal_policy(
             iam.PolicyStatement(
                 sid="MemoryOfTheTokensUser",
-                # The actions the agent calls. No GetEvent or DeleteEvent: the session manager uses
-                # them only to redact a message, which this agent never does.
+                # The actions the agent calls. No GetEvent: the session manager uses it only to
+                # redact a message, which this agent never does.
                 actions=[
                     "bedrock-agentcore:CreateEvent",
                     "bedrock-agentcore:ListEvents",
                     "bedrock-agentcore:ListSessions",
+                    "bedrock-agentcore:DeleteEvent",
                     "bedrock-agentcore:ListMemoryRecords",
                     "bedrock-agentcore:RetrieveMemoryRecords",
+                    "bedrock-agentcore:DeleteMemoryRecord",
                 ],
                 resources=[self.memory.attr_memory_arn],
             )
@@ -388,6 +390,14 @@ class TeamAssistantStack(cdk.Stack):
                 resources=[engine.attr_policy_engine_arn, gateway_arns],
             )
         )
+        guard = self._memory_guard()
+        role.add_to_principal_policy(
+            iam.PolicyStatement(
+                sid="CallInterceptor",
+                actions=["lambda:InvokeFunction"],
+                resources=[guard.function_arn],
+            )
+        )
         Config = agentcore.CfnGateway
         gateway = Config(
             self,
@@ -408,6 +418,21 @@ class TeamAssistantStack(cdk.Stack):
             policy_engine_configuration=Config.GatewayPolicyEngineConfigurationProperty(
                 arn=engine.attr_policy_engine_arn, mode="ENFORCE"
             ),
+            # Runs before the access rules; checks the owner of summary records (_memory_guard).
+            interceptor_configurations=[
+                Config.GatewayInterceptorConfigurationProperty(
+                    interception_points=["REQUEST"],
+                    interceptor=Config.InterceptorConfigurationProperty(
+                        lambda_=Config.LambdaInterceptorConfigurationProperty(
+                            arn=guard.function_arn
+                        )
+                    ),
+                    # The token is in the Authorization header.
+                    input_configuration=Config.InterceptorInputConfigurationProperty(
+                        pass_request_headers=True
+                    ),
+                )
+            ],
         )
         # The role can read the access rules before the gateway is created.
         gateway.node.add_dependency(role)
@@ -484,10 +509,12 @@ class TeamAssistantStack(cdk.Stack):
 
         session = "/actor/{actorId}/sessions/{sessionId}"
         list_events = operation("POST", session)
+        list_records = operation("POST", "/memoryRecords")
         events = [
             list_events,
             operation("POST", "/actor/{actorId}/sessions"),  # ListSessions
             operation("POST", "/events"),  # CreateEvent
+            operation("DELETE", f"{session}/events/{{eventId}}"),  # DeleteEvent
         ]
         claims = TOKEN_CLAIMS
         return {
@@ -501,8 +528,26 @@ class TeamAssistantStack(cdk.Stack):
             ),
             # ListMemoryRecords: the agent lists the preferences by their exact namespace.
             "own_preferences": rule(
-                f"== {operation('POST', '/memoryRecords')}",
+                f"== {list_records}",
                 own("namespace", claims["preferences"], without="namespacePath"),
+            ),
+            # ListMemoryRecords and DeleteMemoryRecord of summaries, when a conversation is
+            # deleted. Cedar has no prefix test and sees only the id of a deleted record: the
+            # interceptor (_memory_guard) refuses another user's namespace and record.
+            "summary_list": rule(
+                f"== {list_records}",
+                f'principal.hasTag("{claims["summaries"]}") && '
+                "context has input && context.input has namespace && "
+                "!(context.input has namespacePath) && "
+                'context.input.namespace like "/summaries/*"',
+            ),
+            "summary_delete": rule(
+                f"== {operation('DELETE', '/memoryRecords/{memoryRecordId}')}",
+                # A condition every request meets is refused by the analyzer ("Overly
+                # Permissive"): the token must carry the claim the interceptor checks.
+                f'principal.hasTag("{claims["summaries"]}") && '
+                "context has input && context.input has memoryRecordId && "
+                'context.input.memoryRecordId like "mem-*"',
             ),
             # RetrieveMemoryRecords: the memory tools search facts and summaries.
             "own_records": rule(
@@ -856,6 +901,92 @@ class TeamAssistantStack(cdk.Stack):
         # The GitHub OAuth App must list this URL as a redirect URI (docs/runbook.md).
         cdk.CfnOutput(self, "GithubCallbackUrl", value=provider.attr_callback_url)
         return provider
+
+    def _memory_guard(self) -> lambda_.Function:
+        """The Memory gateway's request interceptor (docs/adr/0010): a list of records under
+        /summaries/ must name the token's own summaries namespace, and a deleted record must lie
+        in it. Every other request goes on to the access rules unchanged.
+
+        The gateway validated the token before the interceptor runs. Any error refuses.
+        """
+        source = (
+            "import base64, json\n"
+            "import boto3\n"
+            "from urllib.parse import unquote\n"
+            "\n"
+            f"CLAIM = {TOKEN_CLAIMS['summaries']!r}\n"
+            'MEMORY = boto3.client("bedrock-agentcore")\n'
+            "\n\n"
+            "def _out(kind, value):\n"
+            '    return {"interceptorOutputVersion": "1.0", "http": {kind: value}}\n'
+            "\n\n"
+            "def _refuse():\n"
+            '    body = b\'{"message": "Request Denied: not the caller\\\'s summaries"}\'\n'
+            '    return _out("transformedGatewayResponse", {"statusCode": 403,\n'
+            '        "contentType": "application/json", "body": base64.b64encode(body).decode()})\n'
+            "\n\n"
+            "def _own(headers):\n"
+            '    auth = next(v for k, v in headers.items() if k.lower() == "authorization")\n'
+            '    part = auth.split(" ", 1)[1].split(".")[1]\n'
+            '    claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))\n'
+            "    own = claims[CLAIM]\n"
+            '    if not own.startswith("/summaries/") or not own.endswith("/"):\n'
+            '        raise ValueError("claim")\n'
+            "    return own\n"
+            "\n\n"
+            "def handler(event, context):\n"
+            '    request = event["http"]["gatewayRequest"]\n'
+            '    passing = _out("transformedGatewayRequest", {"body": request.get("body")})\n'
+            "    try:\n"
+            '        parts = request["path"].split("/")[2:]\n'
+            '        method = request["httpMethod"]\n'
+            '        records = len(parts) >= 3 and parts[0] == "memories" \\\n'
+            '            and parts[2] == "memoryRecords"\n'
+            '        if method == "POST" and records and len(parts) == 3:\n'
+            '            body = json.loads(base64.b64decode(request.get("body") or "") or "{}")\n'
+            '            space = body.get("namespace") or ""\n'
+            '            if not space.startswith("/summaries/"):\n'
+            "                return passing\n"
+            '            ok = ".." not in space and space.startswith(_own(request["headers"]))\n'
+            '        elif method == "DELETE" and records and len(parts) == 4:\n'
+            '            own = _own(request["headers"])\n'
+            "            record = MEMORY.get_memory_record(\n"
+            "                memoryId=unquote(parts[1]), memoryRecordId=unquote(parts[3])\n"
+            '            )["memoryRecord"]\n'
+            '            spaces = record.get("namespaces") or []\n'
+            "            ok = bool(spaces) and all(n.startswith(own) for n in spaces)\n"
+            "        else:\n"
+            "            return passing\n"
+            "    except Exception:\n"
+            "        return _refuse()\n"
+            "    return passing if ok else _refuse()\n"
+        )
+        role = iam.Role(
+            self,
+            "MemoryGuardRole",
+            path=ROLE_PATH,
+            description=f"Role of the team-assistant Memory guard, env {self.names.env}",
+            assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
+        )
+        # Reads the record a request deletes; no log permission, as the token claims function.
+        role.add_to_principal_policy(
+            iam.PolicyStatement(
+                sid="ReadRecordOwner",
+                actions=["bedrock-agentcore:GetMemoryRecord"],
+                resources=[self.memory.attr_memory_arn],
+            )
+        )
+        return lambda_.Function(
+            self,
+            "MemoryGuard",
+            function_name=self.names.memory_guard,
+            description=f"Checks the owner of summary records, env {self.names.env}",
+            runtime=lambda_.Runtime.PYTHON_3_13,
+            handler="index.handler",
+            code=lambda_.Code.from_inline(source),
+            role=role,
+            timeout=cdk.Duration.seconds(10),
+        )
 
     def _token_claims(self) -> lambda_.Function:
         """The pre token generation function: adds the user's Memory namespaces to the access

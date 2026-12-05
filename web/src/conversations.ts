@@ -47,6 +47,19 @@ export function fetchHistory(cfg: Config, token: string, sessionId: string): Pro
   );
 }
 
+// Deleted in the conversation's own runtime session: the agent deletes the session it is called
+// in. Its messages and summaries go; facts and preferences stay.
+export async function deleteConversation(cfg: Config, token: string, sessionId: string): Promise<void> {
+  await ask(
+    cfg,
+    token,
+    sessionId,
+    { delete: {} },
+    (e) => (e.type === "deleted" ? true : undefined),
+    "the agent did not confirm the deletion",
+  );
+}
+
 const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
 
