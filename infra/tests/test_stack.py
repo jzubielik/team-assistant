@@ -3,12 +3,9 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import aws_cdk as cdk
-
-# jsii registers ArtifactManifest only when this submodule is loaded; without it, reading
-# `artifact.manifest` fails with "Unknown interface".
-import aws_cdk.cloud_assembly_schema  # noqa: F401
 import pytest
 from team_assistant_infra.stack import build_app
 
@@ -859,11 +856,15 @@ def test_outputs():
 
 
 def test_stack_uses_this_projects_bootstrap():
-    artifact = synth(env="unittest").get_stack_by_name("TeamAssistant-unittest")
+    assembly = synth(env="unittest")
+    artifact = assembly.get_stack_by_name("TeamAssistant-unittest")
     version = artifact.template["Parameters"]["BootstrapVersion"]["Default"]
     assert version == "/cdk-bootstrap/teamasst/version"
     assert "cdk-teamasst-deploy-role" in artifact.assume_role_arn
-    assert "hnb659fds" not in str(artifact.manifest)
+    # The file, not `artifact.manifest`: aws-cdk-lib and its dependency
+    # aws-cdk.cloud-assembly-schema install the same module file, so the jsii type behind
+    # `artifact.manifest` is registered or not depending on which package was installed last.
+    assert "hnb659fds" not in (Path(assembly.directory) / "manifest.json").read_text()
 
 
 def test_env_is_required():
