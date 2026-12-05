@@ -1,64 +1,44 @@
 # Security
 
-Who can do what in one environment.
+Controls, role permissions and residual risks of an environment.
 
-## Layers
+## Controls
 
-1. **Login.** A user gets a token only from the environment's Cognito user pool, and only the
-   operator creates users (docs/adr/0002). The login asks for an access token bound to this
-   environment's agent: the token names it in its `aud` claim.
-2. **Gateway.** Clients call an AgentCore Gateway, the only entry to the agent. It validates
-   the login token (signature, issuer, expiry, `client_id` of the login client, `aud`),
-   exchanges it at the user pool (RFC 8693) as a confidential app client, the exchange client,
-   and sends the issued token to the Runtime. The issued token carries the exchange client's
-   `client_id`. The login client cannot exchange tokens, and Cognito rejects an exchange
-   without the client secret (`make smoke`, "agent only"; docs/adr/0009).
-3. **Runtime.** AgentCore Runtime validates the token (signature, issuer, expiry, `client_id`
-   of the exchange client, `aud`) before a request reaches the agent (docs/adr/0003). It
-   accepts only requests whose identity chain includes the gateway
-   (`AllowedWorkloadConfiguration`): a login token and an exchanged token sent directly are
-   both rejected (`make smoke`, "direct call"). It binds a session to the user who created it
-   and rejects the session id from any other user, including after the session is stopped
-   (platform version V2; `make smoke`, "session binding", "other user").
-4. **Agent.** The agent takes the user id from the verified token (`sub`) and opens only that
-   user's conversation history. A request without a usable token is an error; there is no
-   default user. Before it opens the history, the agent sends the user's message to the
-   guardrail (`PROMPT_ATTACK`, strength `LOW`): a flagged message, or one that cannot be
-   checked, is rejected, not stored and not sent to the model (`make smoke`, "message guard").
-5. **Memory gateway.** The agent reaches Memory only through a second gateway, with the
-   request's token. The gateway accepts only exchanged tokens, so a login token is rejected
-   (`make smoke`, "agent only"). Its access rules permit a call only if the actor id equals
-   the token's `sub`, or the namespace equals a namespace claim of the token; a call for
-   another user's memory is rejected (`make smoke`, "memory gateway"). The claims are written
-   by a function the user pool calls for every token (docs/adr/0008). One read is permitted
-   for any exchanged token: the events of an actor named `session_<id>`, which the SDK's
-   session manager queries for an earlier layout; nothing is stored there and no rule permits
-   a write. When the gateway gives the rules no actor id (docs/adr/0008), they refuse the
-   user's own history and conversation list as well: nothing more passes, only less.
-6. **Permissions.** The agent's role (below) can call one model, apply one guardrail and get
-   users' GitHub tokens from one provider; it has no Memory action. The gateway's role can
-   only exchange tokens through its own provider and invoke this Runtime; the Memory gateway's
-   role can call one Memory and ask its own access rules. Deployments run with a separate,
-   limited role (docs/adr/0001).
+| Control | Enforced by | `make smoke` check |
+|---|---|---|
+| Users are created by the operator; no self-registration | Cognito user pool | none |
+| The access token is bound to this environment's agent (`aud` claim) | Cognito resource server; JWT authorizers of the gateway, the Runtime and the Memory gateway | `no token` |
+| The gateway validates the login token: signature, issuer, expiry, `client_id` of the login client, `aud` | Gateway JWT authorizer | `no token` |
+| Token exchange (RFC 8693) only by the exchange client, with its client secret | Cognito app client settings | `agent only` |
+| The Runtime accepts only a token of the exchange client, relayed by the gateway (`AllowedWorkloadConfiguration`) | Runtime JWT authorizer | `direct call` |
+| A session is bound to the user who created it; any other user gets HTTP 403, also after the session is stopped | Runtime, platform version V2 | `session binding`, `other user`, `history isolation` |
+| The user id is the `sub` claim of the verified token; a request without a usable token is rejected | Agent (`identity.py`) | `isolation`, `conversations isolation` |
+| Prompt-attack screening of the user's message before it is stored or sent to the model (filter `PROMPT_ATTACK`, strength `LOW`). A flagged message, or a message that cannot be checked, is rejected | Agent (`guard.py`), Bedrock guardrail | `message guard` |
+| Prompt-attack screening of GitHub tool results. A flagged result, or a result that cannot be checked, is withheld from the model | Agent (`guard.py`), Bedrock guardrail | `guardrail` (tests the guardrail's verdicts; unit tests cover the agent's handling of a verdict) |
+| Memory accepts only a token of the exchange client | Memory gateway JWT authorizer | `agent only` |
+| A Memory call is permitted only when its actor id equals the token's `sub` or its namespace equals a namespace claim of the token | Memory gateway access rules (Cedar) | `memory gateway` |
+| The agent's role has no Memory action | IAM | none |
+| Token lifetime: access and ID token 60 minutes, refresh token 1 day; every token of the exchange client 60 minutes | Cognito app client settings | none |
+| Deployment with a separate role limited to this project's resources | CDK bootstrap (docs/adr/0001) | none |
 
-## Access by party
+Exceptions in the Memory gateway access rules:
 
-The last column names the `make smoke` check that tests the control.
-
-| Party | Access | Enforced by | Smoke check |
-|---|---|---|---|
-| Caller without a valid token | None | Gateway JWT authorizer | `no token` |
-| Holder of a user's login token | The agent, as that user | JWT authorizers of the Runtime and the Memory gateway (exchanged tokens only) | `direct call`, `agent only` |
-| Signed-in user | Own conversations and long-term memory, through the agent | Memory gateway access rules; Runtime session binding | `memory gateway`, `session binding`, `other user` |
-| User sending a prompt attack | None if the guardrail flags the message | Guardrail check of the user's message (agent) | `message guard` |
-| Author of a GitHub issue | Text read by the model, marked as data, when a user asks about the repository; stored as a blob in that conversation's history, outside long-term extraction | Guardrail check of GitHub tool results (agent) | `guardrail` (guardrail verdicts only; the agent's check has unit tests) |
-| Holder of the exchange client's secret and a user's token | That user's memory, through the Memory gateway | IAM permissions on the secret | `memory gateway` uses this path |
+- 1 rule permits a read that is not bound to the user: `ListEvents` for an actor named
+  `session_<session id>`. The session manager of bedrock-agentcore 1.26.0 sends this read
+  at the start of every new conversation. Its configuration has no option to disable the
+  read. Without the rule the gateway refuses the read and the conversation fails. The read
+  exposes no data: the agent stores nothing under such an actor, and no write to it is
+  permitted, because a write requires the actor id to equal the token's `sub`.
+- AgentCore Gateway has a defect: after an access rule is created, the gateway can evaluate
+  a `ListEvents` or `ListSessions` request without the actor id of the request
+  (docs/adr/0008). The rules then refuse the request, including a user's read of their own
+  history and conversation list. The defect never grants access.
 
 ## Runtime role
 
-The role the agent's container runs with: `RuntimeExecutionRole` in the stack, path
-`/team-assistant/`, limited by the boundary `TeamAssistantCdkPermissionsBoundary-<env>`.
-`infra/tests/test_security_doc.py` fails when this table and the synthesized policy differ.
+Role of the agent's container: `RuntimeExecutionRole`, path `/team-assistant/`, permissions
+boundary `TeamAssistantCdkPermissionsBoundary-<env>`. `infra/tests/test_security_doc.py`
+compares the tables of the 3 role sections with the synthesized policies.
 
 | Action | Resource | Why |
 |---|---|---|
@@ -87,8 +67,8 @@ The role the agent's container runs with: `RuntimeExecutionRole` in the stack, p
 | `xray:GetSamplingTargets` | `*` | the same |
 | `cloudwatch:PutMetricData` | `*`, namespace `bedrock-agentcore` only | added by the Runtime construct |
 
-Statements on `*` are those whose action supports no resource (registry login, X-Ray, metrics).
-The boundary narrows the log permissions to this environment's Runtime.
+Statements on `*` have actions that support no resource (registry login, X-Ray, metrics).
+The boundary restricts the log permissions to this environment's Runtime.
 
 Explicitly denied, whatever an Allow says:
 
@@ -101,9 +81,8 @@ Explicitly denied, whatever an Allow says:
 
 ## Gateway role
 
-The role the gateway acts with: `GatewayRole` in the stack, path `/team-assistant/`, limited by
-the same boundary. Only this environment's gateway can assume it (trust policy: the AgentCore
-service, this account, a gateway named `team-assistant-<env>-gateway`).
+Role of the gateway: `GatewayRole`, same path and boundary. Trust policy: the AgentCore
+service, this account, a gateway named `team-assistant-<env>-gateway`.
 
 | Action | Resource | Why |
 |---|---|---|
@@ -120,17 +99,11 @@ Explicitly denied, whatever an Allow says:
 | `bedrock-agentcore:GetWorkloadAccessTokenForUserId` | `*` | names a user by a plain id, not by a verified token; the gateway always has the caller's token |
 | `bedrock-agentcore:InvokeAgentRuntimeForUser` | `*` | the same |
 
-The gateway exchanges the caller's token at the user pool and sends the issued token to the
-Runtime, which verifies it again. The role holds `InvokeAgentRuntime`, as the official samples
-grant it.
-
 ## Memory gateway role
 
-The role the Memory gateway acts with: `MemoryGatewayRole` in the stack, path
-`/team-assistant/`, limited by the same boundary. Only this environment's Memory gateway can
-assume it (trust policy: the AgentCore service, this account, a gateway named
-`team-assistant-<env>-memory`). The role serves every user; the access rules decide which
-user's memory a call may reach before the gateway uses it.
+Role of the Memory gateway: `MemoryGatewayRole`, same path and boundary. Trust policy: the
+AgentCore service, this account, a gateway named `team-assistant-<env>-memory`. The role
+serves every user; the access rules are evaluated before the gateway uses it.
 
 | Action | Resource | Why |
 |---|---|---|
@@ -143,158 +116,122 @@ user's memory a call may reach before the gateway uses it.
 | `bedrock-agentcore:AuthorizeAction` | this gateway's policy engine, this gateway | ask the access rules about a request |
 | `bedrock-agentcore:PartiallyAuthorizeActions` | the same | the same |
 
-## Who can read conversations
+## Data access
 
-- **The agent**, through the Memory gateway, for the user of the request's token only: the
-  gateway refuses a call for another actor id or namespace.
-- **A signed-in user**, through the agent only: their own conversation list and history.
-- **The operator**, with the admin profile: AgentCore Memory's API lists any actor's events.
-  `make seed` and `make eval` write a test user's conversations and records to the gitignored
-  `measurements/`, and the judge of `make eval` sends that user's questions and answers to
-  the model.
-- **Not the deploy role**: the CloudFormation execution policy has no event actions.
+Conversations and long-term records:
 
-## Who can use a user's GitHub token
+- The agent reads and writes through the Memory gateway, only for the user named by the
+  token of the current request.
+- A signed-in user reads their own conversation list and history, through the agent.
+- The operator reads every actor's events and records with the AgentCore Memory API. The
+  Memory has no resource policy.
+- The deploy role has no access. The CloudFormation execution policies hold no event or
+  record action.
 
-- **The agent**, for the user of the current request only: AgentCore Identity keeps the token
-  for (this agent's workload identity, this user), and only the Runtime can act as the agent
-  ("WorkloadIdentity is linked to a service" for any other caller).
-- **Completing a consent** binds it to the user named by the token of the forwarding request;
-  the client checks the `state` the agent sent, so a return from another consent is not
-  forwarded. Only the agent's role holds `CompleteResourceTokenAuth`.
-- **The token never reaches the model**: the tools' schemas have only `repository` and
-  `state` (`list_issues`) or `repository` and `number` (`get_issue`).
-  It is not logged, not streamed and not written outside the vault.
-- **Scope**: the OAuth App requests no scope, so the token reads public data only.
-- **The OAuth App's client secret** is in Secrets Manager; the deploy role can read it (AgentCore
-  reads an EXTERNAL secret with the caller's credentials when the provider is created), and so
-  can the agent's role.
+A user's GitHub token:
+
+- AgentCore Identity stores the token under 2 keys: the workload identity of this Runtime
+  and the user id. Only this Runtime can use that workload identity.
+- After the user consents in GitHub, the client sends the consent to the agent with the
+  user's access token. AgentCore Identity binds the GitHub token to the user named by that
+  access token.
+- The client sends a consent only when the `state` of the return from GitHub equals the
+  `state` the agent sent with the consent URL.
+- The agent selects the return URL from a fixed list by the client name (`cli`, `web-local`,
+  `web`). A request cannot supply a return URL.
+- The token is not a tool parameter, is not logged and is not streamed. Tool parameters:
+  `repository` and `state` (`list_issues`), `repository` and `number` (`get_issue`).
+- The OAuth App requests no scope: the token reads public data only.
+- The OAuth App's client secret is readable by the agent's role, the deploy role and the
+  operator.
 
 ## Traces
 
-Off by default (`[tracing] enabled = false` in `config/agent.toml`): the Runtime's environment
-then disables the OpenTelemetry SDK and every exporter, and the agent sends no span, metric or
-log record. When switched on, the settings in `TRACING_ENVIRONMENT` (stack.py) apply:
+Off by default (`[tracing] enabled = false` in `config/agent.toml`): the Runtime's
+environment disables the OpenTelemetry SDK and every exporter. With tracing on
+(`TRACING_ENVIRONMENT` in `stack.py`):
 
-- Spans carry `actor.id` and `session.id`, names of tools, the model id, timings and token
-  counts. Strands replaces prompts, answers, the system prompt and tool input and output with
-  `[REDACTED]` (`tests/test_tracing.py` runs a request and searches every span for them).
-- An error's text never reaches a span from the model (the model class keeps only the error's
-  type), from the GitHub tool (it returns a fixed text) or from tool arguments of a wrong type
-  (the call is cancelled before the tool, with a fixed text). Strands would otherwise copy the
-  text into the span status, which no redaction setting covers, and such texts can quote
-  request values.
-- No span per AWS call or HTTP request (their status holds the error text of the call, their
-  attributes the address); no custom metrics (they cannot be deleted); spans go to the
-  agent's own log group, which `make destroy` deletes.
-
-A known gap when tracing is on:
-
-- An error of the memory layer (writing or reading the conversation) passes through Strands,
-  which writes its text into the status of the agent's span.
+- Spans carry `actor.id`, `session.id`, tool names, the model id, timings and token counts.
+  Strands replaces prompts, answers, the system prompt and tool input and output with
+  `[REDACTED]`.
+- Error text does not reach a span's status. The model class keeps only the error type.
+  The GitHub tools return a fixed text on an error. A tool call with arguments of a wrong
+  type is cancelled with a fixed text.
+- No span per AWS call or HTTP request and no custom metrics. Spans go to the Runtime's log
+  group.
+- Not covered: when the session manager fails to read or write the conversation, Strands
+  writes the error text into the status of the agent's span.
 
 ## Logs
 
-The Runtime stores the container's stdout in its log group; that cannot be switched off.
+The Runtime stores the container's stdout in its log group. This cannot be disabled.
 
-- The agent's own lines are JSON with ids, token counts and error types, never message text.
-- A library's line is written as its wording only (`src/team_assistant/logs.py`): the logger,
-  the level, the message as it stands in the library's code with its `%s` placeholders, and
-  the types of any exceptions. Values and tracebacks are dropped, because libraries put the
-  text of an error into the line, and such a text can quote a stored message.
-- Limit: a library that builds a value into the message itself (an f-string) is not caught.
-  bedrock-agentcore 1.26.0 and strands-agents 1.64.0 have no such warning or error line.
+- The agent's lines are JSON with ids, token counts and error types. They hold no message
+  text.
+- A library's line is reduced to logger, level, message template and exception types
+  (`src/team_assistant/logs.py`). Values and tracebacks are dropped.
+- Not covered: a library that builds a value into the message text before it logs the
+  message (an f-string). Such a value reaches the log.
 
 ## Web page
 
-- **Tokens** stay in the tab's `sessionStorage` under a key with the app client id, so they die
-  with the tab and a redeployed environment starts signed out. The access token is refreshed
-  five minutes before it expires; a refused refresh clears them. The page never holds AWS
-  credentials.
-- **Hosting.** The bucket blocks public access, enforces TLS and is readable only by this
-  distribution (origin access control, the distribution's ARN in the bucket policy). CloudFront
-  redirects to HTTPS and adds a response headers policy: CSP (scripts, styles, fonts and images
-  from the page's origin only, no frames, no `object`, `base-uri 'none'`), HSTS one year,
-  `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` (the consent
-  return carries a session id). `make deploy` writes a second CSP as a meta tag whose
-  `connect-src` names exactly the gateway and the login domain; the browser enforces both.
-  `scripts/web_files.py` refuses an HTML file with an inline script; only origins of the stack
-  outputs reach the policy.
-- **Model text** is rendered by `markdown-it` with raw HTML off, images off and only `https`
-  links to `github.com`, which open with `noopener noreferrer`; any other address stays text,
-  so text the agent read cannot hand the user a link to another site.
-- **GitHub consent.** `callback.html` holds no token and only relays `session_id` and `state` to
-  the chat tab; the chat tab sends a consent only for the state its question waits for. The
-  agent takes the return URL from its own list (`cli`, `web-local`, `web` from the stack's
-  `WEB_URL`); an unknown client is refused before the model.
-- **Conversations and history** are always the token's user's (`ListSessions`, `ListEvents`
-  with the actor from the token); the body cannot name another user.
-- **get_issue** gives the model an issue's text, cut at 2,000 characters and marked as the
-  author's words, not instructions.
-- **Deployment** of the page uses a fourth bootstrap policy, `TeamAssistantCdkExecutionWeb`:
-  S3 on buckets named `ta-*-web-*`; CloudFront distributions that carry the tag
-  `project=team-assistant` (created with it, changed and deleted only with it; reads of any
-  distribution of the account); this account's origin access controls and response headers
-  policies, which have neither tags nor names in their ARNs. Actions from the CloudFormation
-  resource schemas.
+- Tokens are kept in the tab's `sessionStorage` under a key that holds the app client id. The
+  access token is refreshed 5 minutes before expiry; a refused refresh clears the tokens. The
+  page holds no AWS credentials.
+- The bucket blocks public access, enforces TLS and is readable only by this distribution
+  (origin access control).
+- Response headers policy: CSP (scripts, styles, fonts and images from the page's origin, no
+  frames, no `object`, `base-uri 'none'`), HSTS 1 year, `X-Content-Type-Options`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`.
+- `make deploy` writes a second CSP as a meta tag. Its `connect-src` lists only the gateway
+  and the login domain. `scripts/web_files.py` refuses an HTML file with an inline script.
+- Model text is rendered by `markdown-it` with raw HTML and images off. Links are rendered
+  only for `https://github.com` and open with `noopener noreferrer`.
+- `callback.html` holds no token. It passes `session_id` and `state` to the chat tab. The
+  chat tab sends the consent to the agent only when that `state` equals the `state` of the
+  consent it started.
+- `get_issue` returns an issue's text cut at 2,000 characters and labelled as text written
+  by the issue's author.
 
 ## Residual risks
 
-- A principal that can read the exchange client's secret and holds a user's token can call
-  the Memory gateway for that user. The secret is readable in Secrets Manager
-  (`team-assistant/<env>/exchange`) by the gateway's role, the deploy role and the operator,
-  and through `cognito-idp:DescribeUserPoolClient` by the deploy role and the operator.
-- The guardrail's filter at strength `LOW` blocks only high-confidence detections. Text that
-  only instructs the assistant how to behave in future can pass and become a long-term
-  record that affects that user's later conversations.
-- The result of a GitHub tool is stored as a blob, which Memory does not extract records
-  from. The assistant's answer about an issue is stored as a conversational message: issue
-  text the answer repeats can reach a summary or a fact of that user.
-- The filter can reject a harmless message (false positive). The user is asked to rephrase
-  it.
-- Agent output and the records Memory extracts are not screened.
-- The agent holds the token of the user it is answering: a taken-over agent can reach that
-  user's memory through the Memory gateway, and no other's.
-- The operator's credentials reach Memory without the gateway: the Memory has no resource
-  policy.
-- `make deploy` creates and deletes two access rules of the Memory gateway with the
-  operator's credentials (docs/adr/0008). Each permits nothing.
-- Every login, refresh and token exchange calls the token claims function, and its code
-  decides which namespaces a token names. Only a deployment can change it. It writes no log.
-- The agent uses the request's token until the request ends: one that expires before the
-  answer is stored loses that answer in the history. The exchanged token expires with the
-  login token.
-- A failed read of long-term memory does not stop the answer: without the listed preferences
-  the agent answers without them (log line `preferences_failed`), and a memory tool that
-  fails tells the model so (log line `tool_failed`). Both lines name the error type only; no
-  alarm watches them (the project has no alarms).
-- Long-term records are text extracted from the user's earlier conversations. The preferences
-  among them enter the system prompt of that user's later requests, so a user can shape the
-  instructions of their own conversations, not of anyone else's.
-- The model is reachable through any region the global inference profile routes to.
-- The Runtime's log groups are created by the service without a retention period; `make destroy`
-  deletes them (logs are kept until then, no longer and no shorter).
-- A stolen login token is usable through the gateway, as that user, until it expires (60
-  minutes). The Runtime and the Memory gateway reject it.
-- The exchange client has the authorization code flow (Cognito requires the token's scope
-  among the client's allowed scopes) and the refresh flow. It has no login pages, a code or
-  refresh token cannot be redeemed without the client secret, and its tokens are valid for
-  60 minutes.
-- The token is passed to the agent's process. The agent never logs it.
-- The page's header CSP allows `connect-src` to any https host; only the meta tag written by
-  `make deploy` narrows it to the gateway and the login domain. A page served without that step
-  (a manual upload) would be looser.
-- Script injected into the page could read the tab's tokens from `sessionStorage`; the CSP
-  (no inline script, scripts only from the page's origin) and the text-only rendering are what
-  prevent such script.
-- An issue's text can try to instruct the model. The GitHub tools' results are marked as data
-  and checked by the environment's guardrail (PROMPT_ATTACK, LOW) before the model reads them;
-  a result it flags, or one that cannot be checked, is withheld. Neither removes the risk. The
-  tools only read public repositories, and the page links only to github.com.
-- What the assistant writes, about an issue or as its own suggestion, becomes part of that
-  conversation's summary. Summaries are returned only by `recall_conversations`, for questions
-  about earlier conversations, marked as data and as the assistant's past suggestions; the
-  fact search never reads them. The text stays within that user's records.
-- The token vault is one per account and region, shared by every environment in the account;
-  separate vaults need separate accounts. It uses the AWS owned key (no customer managed key in
-  this project).
+- A principal that has the exchange client's secret and a user's access token can exchange
+  the token and call the Memory gateway as that user. The gateway's role, the deploy role
+  and the operator can read the secret.
+- The exchange client has the authorization code flow and the refresh flow enabled, in
+  addition to the token exchange. Cognito performs the exchange only when the `openid` scope
+  is among the client's allowed scopes. The stack sets that scope together with the code
+  flow. The client has no login page. A code or a refresh token cannot be redeemed
+  without the client secret.
+- A stolen login token can be used at the gateway, as that user, until it expires. The
+  Runtime and the Memory gateway reject it.
+- Guardrail strength `LOW` blocks only detections of high confidence. A message that sets a
+  standing instruction, for example "end every answer with this link", is not blocked.
+  Memory can store it as a preference, and the agent adds a user's preferences to the system
+  prompt of that user's later conversations. The effect is limited to that user.
+- False positive: the guardrail can reject a harmless message.
+- GitHub issue text: the tool result is stored as a blob, and Memory creates no long-term
+  record from a blob. The assistant's answer is stored as a conversational message, and
+  Memory creates long-term records from conversational messages. Issue text that the answer
+  repeats can therefore appear in a summary or a fact of that user.
+- The guardrail does not screen the agent's answers or the long-term records Memory creates.
+- A compromised agent holds the access token of the user it is answering. It can reach that
+  user's memory and no other user's.
+- `make deploy` creates and deletes 2 access rules of the Memory gateway with the operator's
+  credentials, as a workaround for the gateway defect (docs/adr/0008). Each rule permits no
+  request.
+- Token claims function: it writes the Memory namespaces into every token, at login, refresh
+  and exchange, and the access rules trust the namespace claims. A change to its code changes which
+  namespaces a token may reach. It writes no log.
+- Token expiry during a request: the agent uses the request's token for every Memory call.
+  If the token expires before the answer is stored, the Memory gateway rejects the write and
+  the answer is missing from the history.
+- The global inference profile can route a model call to any Region it covers.
+- The CSP in the response header allows connections to any https host. The CSP meta tag
+  written by `make deploy` restricts connections to the gateway and the login domain. A
+  page uploaded without `make deploy` has only the header policy.
+- Script injected into the page could read the tokens from `sessionStorage`. The CSP (no
+  inline script, scripts only from the page's origin) and rendering without raw HTML prevent
+  injection.
+- An account has 1 token vault per Region. Every environment of the account shares it. It
+  uses an AWS owned key.

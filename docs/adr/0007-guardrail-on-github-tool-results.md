@@ -1,33 +1,35 @@
-# 0007. A Bedrock guardrail checks what the GitHub tools return
+# 0007. Guardrail on GitHub tool results
 
-Status: accepted · 2026-11-22
+Status: accepted
 
 ## Context
 
-`list_issues` and `get_issue` return text that anyone can write: issue titles, labels and
-bodies. Such text can hold instructions to the assistant. A guardrail attached to the model
-call does not cover it: the prompt attack filter does not evaluate tool results (Bedrock
-user guide, "Detect prompt attacks with Amazon Bedrock Guardrails").
+`list_issues` and `get_issue` return text that any GitHub user can write: issue titles,
+labels and bodies. The text of an issue can hold instructions addressed to the assistant. A guardrail
+attached to the model call does not cover tool results: the prompt-attack filter does not
+evaluate tool results (Bedrock User Guide, "Detect prompt attacks with Amazon Bedrock Guardrails").
+
+The session manager stores a tool result as a conversational event, and AgentCore Memory
+creates long-term records from conversational events.
 
 ## Decision
 
-- **The agent sends the result of a GitHub tool to the environment's guardrail before the
-  model reads it** (`guard.py`): `ApplyGuardrail` with source `INPUT`, from a Strands
+- **The agent sends each result of a GitHub tool to the guardrail before the model reads
+  the result**: `ApplyGuardrail` with source `INPUT`, called from a Strands
   `AfterToolCallEvent` hook.
-- **The guardrail has one filter**, `PROMPT_ATTACK`, at strength `LOW`, and no published
-  version: the agent names the working draft.
-- **A result the guardrail flags, or one that cannot be checked, is withheld**: the model
-  gets a fixed refusal instead. A call that was cancelled before the tool ran is not checked.
-- **Of the tools, only the GitHub tools are checked.** The memory tools return records of
-  the user's own conversations. The user's message is checked by the same guardrail
-  (docs/adr/0009).
+- **The guardrail has 1 filter, `PROMPT_ATTACK`, at strength `LOW`**, and no published
+  version. The agent uses the working draft.
+- **A flagged result, or a result that cannot be checked, is withheld.** The model receives
+  a fixed refusal text.
+- **A GitHub tool result is stored as a blob.** Memory creates no long-term record from a
+  blob, so third-party text does not become a long-term record through the tool result.
+- **Only the GitHub tools are covered.** The memory tools return records of the user's own
+  conversations.
 
 ## Consequences
 
-- One `ApplyGuardrail` call for every result of a GitHub tool.
-- The agent's role needs `bedrock:ApplyGuardrail` on this guardrail, and the deploy role the
-  guardrail's actions (docs/security.md, docs/adr/0001).
-- When the guardrail cannot be reached, the GitHub tools give no result.
-- A flagged result is lost to the user even when it holds no attack; the log line
-  `"event": "guardrail"` names the tool and the outcome, never the text.
-- The filter lowers the risk and does not remove it (docs/security.md, residual risks).
+- Every result of a GitHub tool costs 1 `ApplyGuardrail` call.
+- When the guardrail is unavailable, the GitHub tools return no result.
+- A result flagged without cause is lost to the user.
+- The assistant's answer about an issue is stored as a conversational event. Issue text
+  that the answer repeats can still reach a long-term record.
