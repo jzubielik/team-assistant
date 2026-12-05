@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Tool runner: every operator tool at a pinned version (make runner).
-ARG NODE_VERSION=24.22.2
+ARG NODE_VERSION=26.14.0
 ARG AWSCLI_VERSION=2.39.5
 ARG DOCKER_VERSION=29.9.3
 ARG BUILDX_VERSION=0.38.2
@@ -39,7 +39,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # Debian packages follow the pinned base image digest (a version pin breaks on its updates).
 # hadolint ignore=DL3008
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl git make jq unzip xz-utils less \
+    && apt-get install -y --no-install-recommends ca-certificates curl git make jq unzip xz-utils less libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=uv /uv /uvx /usr/local/bin/
