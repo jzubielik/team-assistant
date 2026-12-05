@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import auth  # noqa: E402
 
 # The agent's tool waits this long for the token
-# (bedrock-agentcore 1.26.0, services/identity.py, DEFAULT_POLLING_TIMEOUT_SECONDS).
+# (bedrock-agentcore 1.28.0, services/identity.py, DEFAULT_POLLING_TIMEOUT_SECONDS).
 CONSENT_TIMEOUT = 600
 MIN_SESSION_ID_LEN = 33
 MAX_SESSION_ID_LEN = 100

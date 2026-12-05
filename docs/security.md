@@ -24,7 +24,7 @@ Controls, role permissions and residual risks of an environment.
 Exceptions in the Memory gateway access rules:
 
 - 1 rule permits a read that is not bound to the user: `ListEvents` for an actor named
-  `session_<session id>`. The session manager of bedrock-agentcore 1.26.0 sends this read
+  `session_<session id>`. The session manager of bedrock-agentcore 1.28.0 sends this read
   at the start of every new conversation. Its configuration has no option to disable the
   read. Without the rule the gateway refuses the read and the conversation fails. The read
   exposes no data: the agent stores nothing under such an actor, and no write to it is

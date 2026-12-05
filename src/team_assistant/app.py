@@ -85,7 +85,7 @@ def _refuse_wrong_arguments(event: BeforeToolCallEvent) -> None:
     Strands would otherwise copy its validation error, which quotes the arguments, into the
     status of the tool's span.
     """
-    metadata = getattr(event.selected_tool, "_metadata", None)  # strands-agents 1.64.0
+    metadata = getattr(event.selected_tool, "_metadata", None)  # strands-agents 1.67.0
     if metadata is None:
         return
     try:
