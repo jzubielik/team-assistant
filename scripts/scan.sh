@@ -51,18 +51,13 @@ staged() {
 	return "$status"
 }
 
-# GHSA-mf5v-w3w3-f6cg: opentelemetry-api 1.45.1, pinned by aws-opentelemetry-distro 0.22.0.
-# Not reachable: HTTP header values hold no newline; no trace context is read from a JSON body.
-AUDIT_IGNORED=(--ignore-vuln GHSA-mf5v-w3w3-f6cg)
-
 audit() {
 	local status=0 dir req
 	for dir in . infra; do
 		echo "+ pip-audit ($dir/uv.lock)" >&2
 		req=$(mktemp)
 		(cd "$dir" && uv export --frozen --no-emit-project --quiet --format requirements-txt -o "$req")
-		pip-audit --strict --disable-pip --require-hashes --progress-spinner off "${AUDIT_IGNORED[@]}" \
-			-r "$req" || status=1
+		pip-audit --strict --disable-pip --require-hashes --progress-spinner off -r "$req" || status=1
 		rm -f "$req"
 	done
 	# The lock file alone: no node_modules needed, and development packages count too (they

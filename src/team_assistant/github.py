@@ -135,7 +135,7 @@ def _token(on_auth_url, custom_state, return_url):
 
 def _failed(tool_name: str, error: Exception) -> str:
     # Strands writes an exception that leaves a tool into the tool's span unredacted
-    # (strands-agents 1.64.0, tracer.py). Only the error type: a message could hold an account id.
+    # (strands-agents 1.67.0, tracer.py). Only the error type: a message could hold an account id.
     log.warning(
         json.dumps({"event": "tool_failed", "tool": tool_name, "error_type": type(error).__name__})
     )
