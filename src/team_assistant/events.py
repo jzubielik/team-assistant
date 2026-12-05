@@ -30,9 +30,11 @@ def tool(name: str) -> dict:
     return {"type": "tool", "name": name}
 
 
-def done(input_tokens: int, output_tokens: int) -> dict:
-    """The answer is complete; the tokens it used."""
-    return {"type": "done", "usage": {"input": input_tokens, "output": output_tokens}}
+def done(input_tokens: int, output_tokens: int, cache_read: int = 0, cache_write: int = 0) -> dict:
+    """The answer is complete; the tokens it used. ``input_tokens`` includes the input read from
+    and written to the prompt cache."""
+    usage = {"input": input_tokens, "output": output_tokens}
+    return {"type": "done", "usage": usage | {"cache_read": cache_read, "cache_write": cache_write}}
 
 
 def error(message: str) -> dict:

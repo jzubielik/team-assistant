@@ -203,7 +203,13 @@ def print_answer(events: Iterable[dict], out=None, on_auth_url=None) -> bool:
             print(event.get("data", ""), end="", flush=True, file=out)
         elif event.get("type") == "done":
             usage = event.get("usage", {})
-            print(f"\n[tokens: {usage.get('input', 0)} in, {usage.get('output', 0)} out]", file=out)
+            cache = (
+                f", {usage.get('cache_read', 0)} read from cache" if "cache_read" in usage else ""
+            )
+            print(
+                f"\n[tokens: {usage.get('input', 0)} in{cache}, {usage.get('output', 0)} out]",
+                file=out,
+            )
         elif event.get("type") == "error" or "error" in event:
             ok = False
             print(f"\nerror: {event.get('message') or event.get('error')}", file=out)

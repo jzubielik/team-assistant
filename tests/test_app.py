@@ -37,7 +37,7 @@ def test_streams_text_then_done(context, managers, agent_env):
     assert events == [
         {"type": "text", "data": "Hello"},
         {"type": "text", "data": ", world"},
-        {"type": "done", "usage": {"input": 11, "output": 7}},
+        {"type": "done", "usage": {"input": 11, "output": 7, "cache_read": 0, "cache_write": 0}},
     ]
     assert len(model.calls) == 1
     assert model.calls[0]["system_prompt"] == prompts.SYSTEM_PROMPT
@@ -277,7 +277,8 @@ def test_the_pages_reads_use_a_client_made_for_the_users_token(context, managers
 
 def test_log_line_has_actor_and_usage_but_no_message_text(context, managers, agent_env, caplog):
     caplog.set_level(logging.INFO, logger="team_assistant")
-    run({"prompt": SECRET_PROMPT}, context, managers, FakeModel(chunks=("the answer is 42",)))
+    model = FakeModel(chunks=("the answer is 42",), usage=(11, 7, 4096, 300))
+    run({"prompt": SECRET_PROMPT}, context, managers, model)
     (record,) = [r for r in caplog.records if r.name == "team_assistant"]
     line = json.loads(record.getMessage())
     assert line == {
@@ -285,8 +286,11 @@ def test_log_line_has_actor_and_usage_but_no_message_text(context, managers, age
         "outcome": "ok",
         "actor": "u-1",
         "session": context.session_id,
-        "input_tokens": 11,
+        # The input read from and written to the prompt cache is part of the input.
+        "input_tokens": 11 + 4096 + 300,
         "output_tokens": 7,
+        "cache_read_tokens": 4096,
+        "cache_write_tokens": 300,
     }
     assert SECRET_PROMPT not in caplog.text and "the answer is 42" not in caplog.text
 
@@ -310,7 +314,10 @@ def test_over_http_the_answer_is_a_stream_of_sse_data_lines(managers, agent_env,
     from starlette.testclient import TestClient
 
     monkeypatch.setattr(app, "session_manager", managers)
-    monkeypatch.setattr(app, "QuietBedrockModel", lambda **config: FakeModel())
+    built = []
+    monkeypatch.setattr(
+        app, "QuietBedrockModel", lambda **config: built.append(config) or FakeModel()
+    )
     # The real tool's decorator builds an AWS client.
     monkeypatch.setattr(app, "github_tools", lambda on_auth_url, state, return_url: [])
     session_id = "session-" + "2" * 30
@@ -325,8 +332,12 @@ def test_over_http_the_answer_is_a_stream_of_sse_data_lines(managers, agent_env,
     assert all(line.startswith("data: ") for line in lines)
     events = [json.loads(line.removeprefix("data: ")) for line in lines]
     assert events[0] == {"type": "text", "data": "Hello"}
-    assert events[-1] == {"type": "done", "usage": {"input": 11, "output": 7}}
+    assert events[-1] == {
+        "type": "done",
+        "usage": {"input": 11, "output": 7, "cache_read": 0, "cache_write": 0},
+    }
     assert managers.built[0].opened_with == ("mem-1", "u-9", session_id, "eu-west-1")
+    assert built[0]["cache_config"].strategy == "auto"
 
 
 def test_a_consent_url_reaches_the_client_at_once_with_the_requests_state(
